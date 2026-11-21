@@ -1,0 +1,80 @@
+package repositories
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+
+	"github.com/AppexIASoftware/WordtapAPI/internal/domain/entities"
+	domainRepo "github.com/AppexIASoftware/WordtapAPI/internal/domain/repositories"
+)
+
+type MySQLUserVocabularyRepository struct {
+	db *gorm.DB
+}
+
+func NewMySQLUserVocabularyRepository(db *gorm.DB) *MySQLUserVocabularyRepository {
+	return &MySQLUserVocabularyRepository{db: db}
+}
+
+func (r *MySQLUserVocabularyRepository) ListDueReviews(
+	ctx context.Context,
+	userID string,
+	asOf time.Time,
+	limit int,
+) ([]entities.UserVocabulary, error) {
+	var items []entities.UserVocabulary
+	err := r.db.WithContext(ctx).
+		Preload("VocabularyItem").
+		Preload("ContentBankItem").
+		Where("user_id = ? AND (next_review_date IS NULL OR next_review_date <= ?)", userID, asOf.UTC()).
+		Order("next_review_date ASC").
+		Limit(limit).
+		Find(&items).Error
+	return items, err
+}
+
+func (r *MySQLUserVocabularyRepository) ApplySM2Review(
+	ctx context.Context,
+	userID, itemID, itemKind string,
+	quality int,
+) (*entities.UserVocabulary, error) {
+	var result entities.UserVocabulary
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		col := "content_bank_item_id"
+		if itemKind == domainRepo.VocabularyItemKindCatalog {
+			col = "vocabulary_item_id"
+		}
+
+		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("user_id = ? AND "+col+" = ?", userID, itemID).
+			First(&result).Error
+
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			result = entities.UserVocabulary{
+				UserID:     userID,
+				EaseFactor: 2.50,
+			}
+			if itemKind == domainRepo.VocabularyItemKindCatalog {
+				result.VocabularyItemID = &itemID
+			} else {
+				result.ContentBankItemID = &itemID
+			}
+			result.ApplySM2(quality)
+			return tx.Create(&result).Error
+		}
+		if err != nil {
+			return err
+		}
+
+		result.ApplySM2(quality)
+		return tx.Save(&result).Error
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &result, nil
+}

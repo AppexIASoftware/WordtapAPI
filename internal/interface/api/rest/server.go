@@ -33,6 +33,7 @@ import (
 	userQuery "github.com/AppexIASoftware/WordtapAPI/internal/application/features/user/queries"
 	vaultCmd "github.com/AppexIASoftware/WordtapAPI/internal/application/features/vault/commands"
 	vaultQuery "github.com/AppexIASoftware/WordtapAPI/internal/application/features/vault/queries"
+	vocabCmd "github.com/AppexIASoftware/WordtapAPI/internal/application/features/vocabulary/commands"
 	vocabQuery "github.com/AppexIASoftware/WordtapAPI/internal/application/features/vocabulary/queries"
 	"github.com/AppexIASoftware/WordtapAPI/internal/domain/entities"
 	"github.com/AppexIASoftware/WordtapAPI/internal/infrastructure/push"
@@ -429,6 +430,8 @@ func NewServer(db *gorm.DB) (*Server, error) {
 	vault.NewDispatchRouter(dispatchVaultWordHandler).RegisterRoutes(v1, authRequired, restMiddleware.RequireAnyPermission(rbacEvaluator, access.PermNotificationsClassroomBroadcast, access.PermNotificationsGlobalAnnouncements))
 	myMemoryClient := translationInfra.NewMyMemoryClient(os.Getenv("MYMEMORY_EMAIL"))
 	vocabulary.NewVocabularyRouter(vocabQuery.NewSearchVocabularyHandler(myMemoryClient)).RegisterRoutes(v1, authRequired, restMiddleware.IPRateLimiter(10, 20))
+	userVocabRepo := infraRepo.NewMySQLUserVocabularyRepository(db)
+	vocabulary.NewSM2Router(vocabQuery.NewListDueReviewsHandler(userVocabRepo), vocabCmd.NewRecordSM2ReviewHandler(userVocabRepo)).RegisterRoutes(v1, authRequired)
 	device.NewDeviceRouter(deviceRepo).RegisterRoutes(v1, authRequired)
 	billingRoute.NewBillingRouter(billingRepo, settingRepo, os.Getenv("STRIPE_WEBHOOK_SECRET"), os.Getenv("MERCADOPAGO_WEBHOOK_SECRET")).
 		WithSimulatedPurchases(simLister, simulationEnabled).
