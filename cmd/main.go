@@ -1,10 +1,13 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 
 	"github.com/joho/godotenv"
 
@@ -45,7 +48,11 @@ func main() {
 		}
 	}
 
-	// 5. Inicializar y encender el servidor REST
+	// 5. Inicializar y encender el servidor REST y worker de notificaciones
+	workerCtx, stopWorker := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stopWorker()
+	rest.StartScheduledPushWorker(workerCtx, db)
+
 	server, err := rest.NewServer(db)
 	if err != nil {
 		log.Fatalf("Server initialization error: %v", err)
