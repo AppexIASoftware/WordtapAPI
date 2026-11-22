@@ -154,24 +154,24 @@ func TestGameContentReferencePrecedence(t *testing.T) {
 	custom := `[{"term":"fallback","translation":"respaldo"}]`
 	game := &entities.TeacherGame{CustomWordsJSON: &custom}
 	cases := []struct {
-		name                  string
-		item                  entities.LessonItem
-		id, term, translation string
+		name                             string
+		item                             entities.LessonItem
+		id, kind, term, translation      string
 	}{
-		{"vocabulary before all", entities.LessonItem{VocabularyItem: vocab, Phrase: phrase, ContentBankItem: vault, ContentText: &inline}, "v", "vocab", "vocab-es"},
-		{"phrase before vault and inline", entities.LessonItem{Phrase: phrase, ContentBankItem: vault, ContentText: &inline}, "p", "phrase", "phrase-es"},
-		{"vault before inline", entities.LessonItem{ContentBankItem: vault, ContentText: &inline}, "b", "vault", "vault-es"},
-		{"inline", entities.LessonItem{ContentText: &inline}, "item", "inline", "linea"},
-		{"empty reference ID uses item ID", entities.LessonItem{VocabularyItem: &entities.VocabularyItem{English: "word", Spanish: "palabra"}}, "item", "word", "palabra"},
-		{"invalid vocabulary blocks other references", entities.LessonItem{VocabularyItem: &entities.VocabularyItem{English: " ", Spanish: "x"}, Phrase: phrase, ContentBankItem: vault, ContentText: &inline}, "custom-1", "fallback", "respaldo"},
-		{"invalid phrase blocks vault and inline", entities.LessonItem{Phrase: &entities.Phrase{English: "x", Spanish: " "}, ContentBankItem: vault, ContentText: &inline}, "custom-1", "fallback", "respaldo"},
-		{"invalid vault blocks inline", entities.LessonItem{ContentBankItem: &entities.ContentBankItem{TargetText: " ", PromptText: "x"}, ContentText: &inline}, "custom-1", "fallback", "respaldo"},
+		{"vocabulary before all", entities.LessonItem{VocabularyItem: vocab, Phrase: phrase, ContentBankItem: vault, ContentText: &inline}, "v", "vocabulary", "vocab", "vocab-es"},
+		{"phrase before vault and inline", entities.LessonItem{Phrase: phrase, ContentBankItem: vault, ContentText: &inline}, "p", "", "phrase", "phrase-es"},
+		{"vault before inline", entities.LessonItem{ContentBankItem: vault, ContentText: &inline}, "b", "content_bank", "vault", "vault-es"},
+		{"inline", entities.LessonItem{ContentText: &inline}, "item", "", "inline", "linea"},
+		{"empty reference ID uses item ID", entities.LessonItem{VocabularyItem: &entities.VocabularyItem{English: "word", Spanish: "palabra"}}, "item", "vocabulary", "word", "palabra"},
+		{"invalid vocabulary blocks other references", entities.LessonItem{VocabularyItem: &entities.VocabularyItem{English: " ", Spanish: "x"}, Phrase: phrase, ContentBankItem: vault, ContentText: &inline}, "custom-1", "", "fallback", "respaldo"},
+		{"invalid phrase blocks vault and inline", entities.LessonItem{Phrase: &entities.Phrase{English: "x", Spanish: " "}, ContentBankItem: vault, ContentText: &inline}, "custom-1", "", "fallback", "respaldo"},
+		{"invalid vault blocks inline", entities.LessonItem{ContentBankItem: &entities.ContentBankItem{TargetText: " ", PromptText: "x"}, ContentText: &inline}, "custom-1", "", "fallback", "respaldo"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			tc.item.ID = "item"
 			got := gamecontent.Resolve(&entities.Lesson{Items: []entities.LessonItem{tc.item}}, game)
-			want := []gamecontent.Word{{ID: tc.id, Term: tc.term, Translation: tc.translation, English: tc.term, Spanish: tc.translation}}
+			want := []gamecontent.Word{{ID: tc.id, ItemKind: tc.kind, Term: tc.term, Translation: tc.translation, English: tc.term, Spanish: tc.translation}}
 			if !reflect.DeepEqual(got, want) {
 				t.Fatalf("got %+v, want %+v", got, want)
 			}

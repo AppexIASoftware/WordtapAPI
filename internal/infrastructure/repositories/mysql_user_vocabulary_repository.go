@@ -47,6 +47,21 @@ func (r *MySQLUserVocabularyRepository) ApplySM2Review(
 		col := "content_bank_item_id"
 		if itemKind == domainRepo.VocabularyItemKindCatalog {
 			col = "vocabulary_item_id"
+			var exists int64
+			if err := tx.Model(&entities.VocabularyItem{}).Where("id = ?", itemID).Limit(1).Count(&exists).Error; err != nil {
+				return err
+			}
+			if exists == 0 {
+				return errors.New("vocabulario no encontrado para seguimiento SM-2")
+			}
+		} else {
+			var exists int64
+			if err := tx.Model(&entities.ContentBankItem{}).Where("id = ?", itemID).Limit(1).Count(&exists).Error; err != nil {
+				return err
+			}
+			if exists == 0 {
+				return errors.New("ítem de contenido no encontrado para seguimiento SM-2")
+			}
 		}
 
 		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).

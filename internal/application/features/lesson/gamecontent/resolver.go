@@ -13,6 +13,7 @@ import (
 // Word is a playable pair, including the legacy language aliases.
 type Word struct {
 	ID          string `json:"id,omitempty"`
+	ItemKind    string `json:"item_kind,omitempty"`
 	Term        string `json:"term"`
 	Translation string `json:"translation"`
 	English     string `json:"en,omitempty"`
@@ -32,11 +33,12 @@ func Resolve(lesson *entities.Lesson, game *entities.TeacherGame) []Word {
 			return items[i].ID < items[j].ID
 		})
 		for _, item := range items {
-			var term, translation, id string
+			var term, translation, id, itemKind string
 			if item.VocabularyItem != nil {
 				term = strings.TrimSpace(item.VocabularyItem.English)
 				translation = strings.TrimSpace(item.VocabularyItem.Spanish)
 				id = item.VocabularyItem.ID
+				itemKind = "vocabulary"
 			} else if item.Phrase != nil {
 				term = strings.TrimSpace(item.Phrase.English)
 				translation = strings.TrimSpace(item.Phrase.Spanish)
@@ -45,6 +47,7 @@ func Resolve(lesson *entities.Lesson, game *entities.TeacherGame) []Word {
 				term = strings.TrimSpace(item.ContentBankItem.TargetText)
 				translation = strings.TrimSpace(item.ContentBankItem.PromptText)
 				id = item.ContentBankItem.ID
+				itemKind = "content_bank"
 			} else if item.ContentText != nil && strings.TrimSpace(*item.ContentText) != "" {
 				var card struct {
 					EN          string `json:"en"`
@@ -72,7 +75,7 @@ func Resolve(lesson *entities.Lesson, game *entities.TeacherGame) []Word {
 				id = item.ID
 			}
 			if term != "" && translation != "" {
-				words = append(words, Word{ID: id, Term: term, Translation: translation, English: term, Spanish: translation})
+				words = append(words, Word{ID: id, ItemKind: itemKind, Term: term, Translation: translation, English: term, Spanish: translation})
 			}
 		}
 	}
