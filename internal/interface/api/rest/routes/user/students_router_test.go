@@ -55,6 +55,15 @@ func TestAdminStudentsRouter(t *testing.T) {
 				{CourseID: "c-1", CourseTitle: "Curso 1", CompletedLessons: 2, TotalLessons: 4, ProgressPercent: 50},
 			},
 			Classrooms: []domainRepo.AdminStudentClassroom{},
+			SM2Summary: domainRepo.AdminStudentSM2Summary{
+				TotalTracked:    12,
+				DueCount:        3,
+				MasteredCount:   7,
+				AccuracyPercent: 82,
+				WeakTerms: []domainRepo.AdminStudentWeakTerm{
+					{Term: "through", Translation: "a través de", TimesSeen: 5, TimesCorrect: 2, FailRatePercent: 60, EaseFactor: 1.9},
+				},
+			},
 		},
 	}
 
@@ -80,6 +89,9 @@ func TestAdminStudentsRouter(t *testing.T) {
 		}
 		if out.ID != "stu-1" || len(out.Courses) != 1 || out.Courses[0].ProgressPercent != 50 {
 			t.Fatalf("unexpected detail payload: %+v", out)
+		}
+		if out.SM2Summary.DueCount != 3 || out.SM2Summary.TotalTracked != 12 || len(out.SM2Summary.WeakTerms) != 1 || out.SM2Summary.WeakTerms[0].Term != "through" {
+			t.Fatalf("unexpected sm2 summary payload: %+v", out.SM2Summary)
 		}
 	})
 

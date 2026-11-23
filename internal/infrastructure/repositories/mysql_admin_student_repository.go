@@ -45,15 +45,35 @@ func (r *MySQLAdminStudentRepository) GetStudentDetail(ctx context.Context, stud
 		CreatedAt:     student.CreatedAt,
 		Courses:       []domainRepo.AdminStudentCourseProgress{},
 		Classrooms:    []domainRepo.AdminStudentClassroom{},
+		SM2Summary: domainRepo.AdminStudentSM2Summary{
+			WeakTerms: []domainRepo.AdminStudentWeakTerm{},
+		},
 	}
 
 	if student.LearningStats != nil {
 		detail.CurrentStreakDays = student.LearningStats.CurrentStreakDays
+		detail.LongestStreakDays = student.LearningStats.LongestStreakDays
 		detail.TotalPoints = student.LearningStats.TotalPoints
+		detail.TotalStars = student.LearningStats.TotalStars
+		detail.LivesRemaining = student.LearningStats.LivesRemaining
 		detail.LessonsCompleted = student.LearningStats.LessonsCompleted
+		detail.GamesCompleted = student.LearningStats.GamesCompleted
 		detail.WordsLearned = student.LearningStats.WordsLearned
+		detail.AccuracyPercent = student.LearningStats.AccuracyPercent
 		detail.LastActivityDate = student.LearningStats.LastActivityDate
 	}
+
+	var devicesCount int64
+	_ = r.db.WithContext(ctx).Table("user_devices").
+		Where("user_id = ? AND is_active = ?", studentID, true).
+		Count(&devicesCount).Error
+	detail.PushDevicesCount = int(devicesCount)
+
+	var notifCount int64
+	_ = r.db.WithContext(ctx).Table("notifications").
+		Where("user_id = ?", studentID).
+		Count(&notifCount).Error
+	detail.NotificationsSentCount = int(notifCount)
 
 	var courseRows []struct {
 		CourseID         string
@@ -124,6 +144,62 @@ func (r *MySQLAdminStudentRepository) GetStudentDetail(ctx context.Context, stud
 	}
 	if classrooms != nil {
 		detail.Classrooms = classrooms
+	}
+
+	var sm2Agg struct {
+		TotalTracked  int `gorm:"column:total_tracked"`
+		DueCount      int `gorm:"column:due_count"`
+		MasteredCount int `gorm:"column:mastered_count"`
+		TotalSeen     int `gorm:"column:total_seen"`
+		TotalCorrect  int `gorm:"column:total_correct"`
+	}
+	if err := r.db.WithContext(ctx).
+		Table("user_vocabularies").
+		Select(`COUNT(*) AS total_tracked,
+			COALESCE(SUM(CASE WHEN next_review_date IS NULL OR next_review_date <= CURRENT_TIMESTAMP THEN 1 ELSE 0 END), 0) AS due_count,
+			COALESCE(SUM(CASE WHEN repetition_number >= 3 AND interval_days >= 7 THEN 1 ELSE 0 END), 0) AS mastered_count,
+			COALESCE(SUM(times_seen), 0) AS total_seen,
+			COALESCE(SUM(times_correct), 0) AS total_correct`).
+		Where("user_id = ?", studentID).
+		Scan(&sm2Agg).Error; err != nil {
+		return nil, err
+	}
+	detail.SM2Summary.TotalTracked = sm2Agg.TotalTracked
+	detail.SM2Summary.DueCount = sm2Agg.DueCount
+	detail.SM2Summary.MasteredCount = sm2Agg.MasteredCount
+	detail.SM2Summary.AccuracyPercent = roundedPercent(sm2Agg.TotalCorrect, sm2Agg.TotalSeen)
+
+	var weakTerms []domainRepo.AdminStudentWeakTerm
+	if err := r.db.WithContext(ctx).
+		Table("user_vocabularies uv").
+		Joins("LEFT JOIN content_bank_items cbi ON cbi.id = uv.content_bank_item_id").
+		Joins("LEFT JOIN vocabulary_items vi ON vi.id = uv.vocabulary_item_id").
+		Select(`COALESCE(NULLIF(uv.content_bank_item_id, ''), NULLIF(uv.vocabulary_item_id, ''), '') AS item_id,
+			CASE WHEN uv.content_bank_item_id IS NOT NULL AND uv.content_bank_item_id <> '' THEN 'content_bank' ELSE 'vocabulary' END AS item_kind,
+			COALESCE(NULLIF(cbi.target_text, ''), NULLIF(vi.english, ''), '') AS term,
+			COALESCE(NULLIF(cbi.prompt_text, ''), NULLIF(vi.spanish, ''), '') AS translation,
+			uv.times_seen,
+			uv.times_correct,
+			uv.ease_factor,
+			uv.interval_days,
+			uv.repetition_number,
+			uv.is_difficult,
+			uv.next_review_date,
+			uv.last_reviewed_at`).
+		Where("uv.user_id = ? AND uv.times_seen > 0 AND (uv.times_seen > uv.times_correct OR uv.is_difficult = ? OR uv.ease_factor < ?) AND COALESCE(NULLIF(cbi.target_text, ''), NULLIF(vi.english, ''), '') <> ''", studentID, true, 2.3).
+		Order("(uv.times_seen - uv.times_correct) DESC, uv.ease_factor ASC, uv.times_seen DESC").
+		Limit(6).
+		Scan(&weakTerms).Error; err != nil {
+		return nil, err
+	}
+	for i := range weakTerms {
+		weakTerms[i].FailRatePercent = roundedPercent(
+			weakTerms[i].TimesSeen-weakTerms[i].TimesCorrect,
+			weakTerms[i].TimesSeen,
+		)
+	}
+	if weakTerms != nil {
+		detail.SM2Summary.WeakTerms = weakTerms
 	}
 
 	return detail, nil

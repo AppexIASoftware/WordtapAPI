@@ -13,11 +13,18 @@ import (
 )
 
 type MySQLUserVocabularyRepository struct {
-	db *gorm.DB
+	db          *gorm.DB
+	settingRepo domainRepo.PlatformSettingRepository
 }
 
 func NewMySQLUserVocabularyRepository(db *gorm.DB) *MySQLUserVocabularyRepository {
 	return &MySQLUserVocabularyRepository{db: db}
+}
+
+// WithSettingRepo attaches a PlatformSettingRepository so SM-2 reads global policy configuration.
+func (r *MySQLUserVocabularyRepository) WithSettingRepo(repo domainRepo.PlatformSettingRepository) *MySQLUserVocabularyRepository {
+	r.settingRepo = repo
+	return r
 }
 
 func (r *MySQLUserVocabularyRepository) ListDueReviews(
@@ -42,6 +49,13 @@ func (r *MySQLUserVocabularyRepository) ApplySM2Review(
 	userID, itemID, itemKind string,
 	quality int,
 ) (*entities.UserVocabulary, error) {
+	policy := entities.DefaultSM2Policy()
+	if r.settingRepo != nil {
+		if setting, err := r.settingRepo.Get(ctx, entities.SettingKeySM2Policy); err == nil && setting != nil {
+			policy = entities.ParseSM2PolicyJSON(setting.Value)
+		}
+	}
+
 	var result entities.UserVocabulary
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		col := "content_bank_item_id"
@@ -71,21 +85,21 @@ func (r *MySQLUserVocabularyRepository) ApplySM2Review(
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			result = entities.UserVocabulary{
 				UserID:     userID,
-				EaseFactor: 2.50,
+				EaseFactor: policy.InitialEaseFactor,
 			}
 			if itemKind == domainRepo.VocabularyItemKindCatalog {
 				result.VocabularyItemID = &itemID
 			} else {
 				result.ContentBankItemID = &itemID
 			}
-			result.ApplySM2(quality)
+			result.ApplySM2WithPolicy(quality, policy)
 			return tx.Create(&result).Error
 		}
 		if err != nil {
 			return err
 		}
 
-		result.ApplySM2(quality)
+		result.ApplySM2WithPolicy(quality, policy)
 		return tx.Save(&result).Error
 	})
 	if err != nil {

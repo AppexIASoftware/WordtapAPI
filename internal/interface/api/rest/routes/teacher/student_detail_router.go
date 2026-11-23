@@ -1,0 +1,157 @@
+package teacher
+
+import (
+	"errors"
+	"net/http"
+	"strings"
+
+	"github.com/labstack/echo/v5"
+
+	"github.com/AppexIASoftware/WordtapAPI/internal/application/features/notificationdispatch"
+	domainRepo "github.com/AppexIASoftware/WordtapAPI/internal/domain/repositories"
+	infraRepo "github.com/AppexIASoftware/WordtapAPI/internal/infrastructure/repositories"
+	"github.com/AppexIASoftware/WordtapAPI/internal/interface/api/rest/response"
+)
+
+// StudentDetailRouter exposes classroom-scoped student diagnostics and reinforcement for teachers.
+type StudentDetailRouter struct {
+	teacherStudentRepo domainRepo.TeacherStudentRepository
+	diagRepo           domainRepo.AdminDiagnosticsRepository
+	reinforceHandler   *notificationdispatch.ReinforceStudentTermsHandler
+}
+
+// NewStudentDetailRouter constructs a StudentDetailRouter.
+func NewStudentDetailRouter(
+	teacherStudentRepo domainRepo.TeacherStudentRepository,
+	diagRepo domainRepo.AdminDiagnosticsRepository,
+	reinforceHandler *notificationdispatch.ReinforceStudentTermsHandler,
+) *StudentDetailRouter {
+	return &StudentDetailRouter{
+		teacherStudentRepo: teacherStudentRepo,
+		diagRepo:           diagRepo,
+		reinforceHandler:   reinforceHandler,
+	}
+}
+
+// RegisterRoutes mounts teacher-scoped student detail routes under /api/v1/teacher/students.
+func (r *StudentDetailRouter) RegisterRoutes(
+	v1 *echo.Group,
+	authRequired echo.MiddlewareFunc,
+	instructorOrAdmin echo.MiddlewareFunc,
+	canBroadcastClassroom echo.MiddlewareFunc,
+) {
+	group := v1.Group("/teacher/students")
+	group.Use(authRequired, instructorOrAdmin)
+	group.GET("/:id", r.GetDetail)
+	group.GET("/:id/vocabulary", r.ListVocabulary)
+	group.POST("/:id/reinforce", r.ReinforceStudent, canBroadcastClassroom)
+}
+
+func (r *StudentDetailRouter) ensureAccess(c *echo.Context, studentID string) (bool, error) {
+	teacherID, _ := c.Get("user_id").(string)
+	if strings.TrimSpace(teacherID) == "" {
+		return false, response.Fail(c, http.StatusUnauthorized, "Sesión no válida.")
+	}
+	ok, err := r.teacherStudentRepo.HasStudent(c.Request().Context(), teacherID, studentID)
+	if err != nil {
+		return false, response.Error(c, http.StatusInternalServerError, "No se pudo verificar el acceso al estudiante.", err)
+	}
+	if !ok {
+		return false, response.Fail(c, http.StatusForbidden, "Este estudiante no pertenece a ninguna de tus aulas.")
+	}
+	return true, nil
+}
+
+// GetDetail handles GET /api/v1/teacher/students/:id.
+func (r *StudentDetailRouter) GetDetail(c *echo.Context) error {
+	teacherID, _ := c.Get("user_id").(string)
+	studentID := strings.TrimSpace(c.Param("id"))
+	if studentID == "" {
+		return response.Fail(c, http.StatusBadRequest, "Identificador de estudiante inválido.")
+	}
+
+	detail, err := r.teacherStudentRepo.GetScopedDetail(c.Request().Context(), teacherID, studentID)
+	if err != nil {
+		if errors.Is(err, infraRepo.ErrTeacherStudentForbidden) {
+			return response.Fail(c, http.StatusForbidden, err.Error())
+		}
+		if errors.Is(err, domainRepo.ErrStudentNotFound) {
+			return response.Error(c, http.StatusNotFound, "Estudiante no encontrado.", err)
+		}
+		return response.Error(c, http.StatusInternalServerError, "No se pudo consultar el detalle del estudiante.", err)
+	}
+	return c.JSON(http.StatusOK, detail)
+}
+
+// ListVocabulary handles GET /api/v1/teacher/students/:id/vocabulary.
+func (r *StudentDetailRouter) ListVocabulary(c *echo.Context) error {
+	studentID := strings.TrimSpace(c.Param("id"))
+	if studentID == "" {
+		return response.Fail(c, http.StatusBadRequest, "Identificador de estudiante inválido.")
+	}
+
+	ok, errResp := r.ensureAccess(c, studentID)
+	if !ok {
+		return errResp
+	}
+
+	q := domainRepo.ParseStudentVocabularyQuery(
+		c.QueryParam("filter"),
+		c.QueryParam("q"),
+		c.QueryParam("limit"),
+		c.QueryParam("offset"),
+	)
+
+	items, total, err := r.diagRepo.ListStudentVocabulary(
+		c.Request().Context(),
+		studentID,
+		q.Filter,
+		q.Search,
+		q.Limit,
+		q.Offset,
+	)
+	if err != nil {
+		return response.Error(c, http.StatusInternalServerError, "No se pudo consultar el vocabulario.", err)
+	}
+	return c.JSON(http.StatusOK, map[string]any{
+		"items":  items,
+		"total":  total,
+		"limit":  q.Limit,
+		"offset": q.Offset,
+	})
+}
+
+type reinforceTeacherStudentRequest struct {
+	Terms   []notificationdispatch.ReinforceTermInput `json:"terms"`
+	Title   string                                    `json:"title"`
+	Message string                                    `json:"message"`
+}
+
+// ReinforceStudent handles POST /api/v1/teacher/students/:id/reinforce.
+func (r *StudentDetailRouter) ReinforceStudent(c *echo.Context) error {
+	studentID := strings.TrimSpace(c.Param("id"))
+	if studentID == "" {
+		return response.Fail(c, http.StatusBadRequest, "Identificador de estudiante inválido.")
+	}
+
+	ok, errResp := r.ensureAccess(c, studentID)
+	if !ok {
+		return errResp
+	}
+
+	var req reinforceTeacherStudentRequest
+	if err := c.Bind(&req); err != nil {
+		return response.Fail(c, http.StatusBadRequest, "Datos de refuerzo inválidos.")
+	}
+
+	res, err := r.reinforceHandler.Handle(c.Request().Context(), notificationdispatch.ReinforceStudentTermsCommand{
+		StudentIDs: []string{studentID},
+		Terms:      req.Terms,
+		Title:      req.Title,
+		Message:    req.Message,
+	})
+	if err != nil {
+		return response.Fail(c, http.StatusBadRequest, err.Error())
+	}
+	return c.JSON(http.StatusOK, res)
+}

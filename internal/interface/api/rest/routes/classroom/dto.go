@@ -122,6 +122,7 @@ func formatEnrolledStudents(classroom *entities.Classroom) ([]map[string]any, in
 
 		students = append(students, map[string]any{
 			"id":          enr.ID,
+			"studentId":   enr.StudentID,
 			"name":        name,
 			"email":       email,
 			"initials":    initials,

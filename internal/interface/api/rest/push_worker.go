@@ -20,15 +20,28 @@ func StartScheduledPushWorker(ctx context.Context, db *gorm.DB) {
 		pushSender = &push.NoOpPushSender{}
 	}
 
+	pushStore := infraRepo.NewMySQLScheduledPushStore(db)
+	inboxRepo := infraRepo.NewMySQLNotificationInbox(db)
+	deviceRepo := infraRepo.NewMySQLDeviceRepository(db)
+
 	dispatcher := notificationdispatch.NewDispatchDailyWordHandler(
 		infraRepo.NewMySQLContentBankRepository(db),
-		infraRepo.NewMySQLNotificationInbox(db),
-		infraRepo.NewMySQLDeviceRepository(db),
+		inboxRepo,
+		deviceRepo,
 		pushSender,
 	)
 	worker := notificationdispatch.NewScheduledPushWorker(
-		infraRepo.NewMySQLScheduledPushStore(db),
+		pushStore,
 		dispatcher,
 	)
 	go worker.Start(ctx, 15*time.Minute)
+
+	sm2Worker := notificationdispatch.NewSM2ReminderWorker(
+		pushStore,
+		infraRepo.NewMySQLPlatformSettingRepository(db),
+		inboxRepo,
+		deviceRepo,
+		pushSender,
+	)
+	go sm2Worker.Start(ctx, 15*time.Minute)
 }

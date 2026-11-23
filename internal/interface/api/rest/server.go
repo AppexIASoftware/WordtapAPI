@@ -427,10 +427,29 @@ func NewServer(db *gorm.DB) (*Server, error) {
 	notificationRoute.NewClassroomNotificationRouter(listClassroomNotificationsHandler).RegisterRoutes(v1, authRequired, canGlobalAnnouncements)
 	classroom.NewBroadcastRouter(broadcastClassroomHandler).RegisterRoutes(v1, authRequired, canBroadcastClassroom)
 	classroom.NewNotificationRouter(listClassroomNotificationsHandler).RegisterRoutes(v1, authRequired, canBroadcastClassroom)
+	reinforceHandler := notificationdispatch.NewReinforceStudentTermsHandler(
+		infraRepo.NewMySQLReinforceStore(db),
+		inboxRepo,
+		deviceRepo,
+		pushSender,
+	)
+	classroom.NewReinforcementRouter(classroomRepo, reinforceHandler).RegisterRoutes(v1, authRequired, canBroadcastClassroom)
+	adminDiagRepo := infraRepo.NewMySQLAdminDiagnosticsRepository(db)
+	userRoute.NewAdminDiagnosticsRouter(
+		adminDiagRepo,
+		settingRepo,
+		setSettingHandler,
+		reinforceHandler,
+	).WithAuditRepo(auditRepo).RegisterRoutes(v1, authRequired, canViewStudents, canManageStudentStatus, adminOnly)
+	teacherRoute.NewStudentDetailRouter(
+		infraRepo.NewMySQLTeacherStudentRepository(db, adminStudentsRepo),
+		adminDiagRepo,
+		reinforceHandler,
+	).RegisterRoutes(v1, authRequired, instructorOrAdmin, canBroadcastClassroom)
 	vault.NewDispatchRouter(dispatchVaultWordHandler).RegisterRoutes(v1, authRequired, restMiddleware.RequireAnyPermission(rbacEvaluator, access.PermNotificationsClassroomBroadcast, access.PermNotificationsGlobalAnnouncements))
 	myMemoryClient := translationInfra.NewMyMemoryClient(os.Getenv("MYMEMORY_EMAIL"))
 	vocabulary.NewVocabularyRouter(vocabQuery.NewSearchVocabularyHandler(myMemoryClient)).RegisterRoutes(v1, authRequired, restMiddleware.IPRateLimiter(10, 20))
-	userVocabRepo := infraRepo.NewMySQLUserVocabularyRepository(db)
+	userVocabRepo := infraRepo.NewMySQLUserVocabularyRepository(db).WithSettingRepo(settingRepo)
 	vocabulary.NewSM2Router(vocabQuery.NewListDueReviewsHandler(userVocabRepo), vocabCmd.NewRecordSM2ReviewHandler(userVocabRepo)).RegisterRoutes(v1, authRequired)
 	device.NewDeviceRouter(deviceRepo).RegisterRoutes(v1, authRequired)
 	billingRoute.NewBillingRouter(billingRepo, settingRepo, os.Getenv("STRIPE_WEBHOOK_SECRET"), os.Getenv("MERCADOPAGO_WEBHOOK_SECRET")).

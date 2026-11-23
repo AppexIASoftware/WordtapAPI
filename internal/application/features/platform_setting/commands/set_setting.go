@@ -33,6 +33,7 @@ var allowedPlatformSettingKeys = map[string]bool{
 	SettingKeyMonetizationPlans: true,
 	SettingKeyMonetizationAdMob: true,
 	access.RBACSettingKey:       true,
+	entities.SettingKeySM2Policy: true,
 }
 
 type monetizationPlansPayload struct {
@@ -150,6 +151,22 @@ func (h *SetPlatformSettingHandler) Handle(ctx context.Context, cmd SetPlatformS
 		if err != nil || minCents < minSettingPriceCents || minCents > maxSettingPriceCents {
 			return apperrors.New("El precio mínimo en céntimos PEN debe ser válido.")
 		}
+	}
+
+	if key == entities.SettingKeySM2Policy {
+		var policy entities.SM2Policy
+		if err := decodeStrictJSON(val, &policy); err != nil {
+			return apperrors.New("El formato de configuración de repaso SM-2 no es válido.")
+		}
+		validated, err := entities.ValidateSM2Policy(policy)
+		if err != nil {
+			return apperrors.New(err.Error())
+		}
+		normalized, err := json.Marshal(validated)
+		if err != nil {
+			return err
+		}
+		val = string(normalized)
 	}
 
 	return h.repo.Set(ctx, key, val)
