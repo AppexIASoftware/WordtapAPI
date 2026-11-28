@@ -160,3 +160,27 @@ func TestMyMemoryClient_DeduplicatesConcurrentRequests(t *testing.T) {
 		t.Fatalf("expected singleflight deduplication (1 upstream hit), got %d", hits.Load())
 	}
 }
+
+func TestMyMemoryClient_FiltersUntranslatedEchoEntries(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"responseStatus": 200,
+			"responseData": {"translatedText": "Attend", "match": 0.98},
+			"matches": [
+				{"id": "1", "segment": "attend", "translation": "attend", "match": 0.98},
+				{"id": "2", "segment": "attend", "translation": "asistir", "match": 0.95}
+			]
+		}`))
+	}))
+	defer srv.Close()
+
+	client := translation.NewMyMemoryClientWithConfig(srv.URL, "", srv.Client())
+	entries, err := client.Translate(context.Background(), "attend", "en|es")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(entries) != 1 || entries[0].Translation != "asistir" {
+		t.Fatalf("expected only 'asistir' after filtering echo entries, got %+v", entries)
+	}
+}

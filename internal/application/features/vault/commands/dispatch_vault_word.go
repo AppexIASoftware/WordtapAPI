@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"time"
 
@@ -172,7 +173,16 @@ func (h *DispatchVaultWordHandler) Handle(ctx context.Context, cmd DispatchVault
 	if item.IPA != nil && *item.IPA != "" {
 		body = fmt.Sprintf("%s • %s", item.PromptText, *item.IPA)
 	}
-	actionURL := fmt.Sprintf("/vault/%s", item.ID)
+	qParams := url.Values{}
+	qParams.Set("q", item.TargetText)
+	qParams.Set("t", item.PromptText)
+	if item.IPA != nil && strings.TrimSpace(*item.IPA) != "" {
+		qParams.Set("ipa", strings.TrimSpace(*item.IPA))
+	}
+	if strings.TrimSpace(item.CEFRLevel) != "" {
+		qParams.Set("lvl", strings.TrimSpace(item.CEFRLevel))
+	}
+	actionURL := fmt.Sprintf("/vault/%s?%s", item.ID, qParams.Encode())
 
 	now := time.Now().UTC()
 	notifications := make([]entities.Notification, len(userIDs))

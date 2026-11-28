@@ -216,16 +216,18 @@ func extractEntries(sourceTerm string, payload myMemoryAPIResponse) []Entry {
 		if cleanTr == "" {
 			return
 		}
+		cleanSrc := strings.TrimSpace(src)
+		if cleanSrc == "" {
+			cleanSrc = sourceTerm
+		}
+		if strings.EqualFold(cleanTr, strings.TrimSpace(sourceTerm)) || strings.EqualFold(cleanTr, cleanSrc) {
+			return
+		}
 		key := strings.ToLower(cleanTr)
 		if _, exists := seen[key]; exists {
 			return
 		}
 		seen[key] = struct{}{}
-
-		cleanSrc := strings.TrimSpace(src)
-		if cleanSrc == "" {
-			cleanSrc = sourceTerm
-		}
 		quality := int(match * 100)
 		if quality < 0 {
 			quality = 0
