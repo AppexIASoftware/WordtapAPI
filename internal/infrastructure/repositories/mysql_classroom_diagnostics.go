@@ -98,7 +98,7 @@ func (r *MySQLClassroomRepository) FindStrugglingStudentIDs(
 	return findStrugglingStudentIDs(ctx, r.db, studentIDs, assignedCourseIDs(*classroom), terms)
 }
 
-func (r *MySQLClassroomRepository) enrichClassroomsDiagnostics(ctx context.Context, classrooms []entities.Classroom) error {
+func (r *MySQLClassroomRepository) enrichClassroomsDiagnostics(ctx context.Context, classrooms []entities.Classroom, includeGroupStumbles bool) error {
 	if len(classrooms) == 0 {
 		return nil
 	}
@@ -163,17 +163,128 @@ func (r *MySQLClassroomRepository) enrichClassroomsDiagnostics(ctx context.Conte
 			}
 		}
 
-		stumbles, err := r.ListDynamicStumbles(ctx, &classrooms[i], "", 40)
-		if err == nil {
-			if len(stumbles) > 6 {
-				stumbles = stumbles[:6]
+		if includeGroupStumbles {
+			stumbles, err := r.ListDynamicStumbles(ctx, &classrooms[i], "", 40)
+			if err == nil && len(stumbles) == 0 {
+				stumbles, err = r.ListDynamicStumbles(ctx, &classrooms[i], "", -1)
 			}
-			classrooms[i].Stumbles = stumbles
+			if err == nil {
+				if len(stumbles) > 6 {
+					stumbles = stumbles[:6]
+				}
+				classrooms[i].Stumbles = stumbles
+			} else {
+				classrooms[i].Stumbles = []entities.StudentStumble{}
+			}
 		} else {
 			classrooms[i].Stumbles = []entities.StudentStumble{}
 		}
 	}
 	return nil
+}
+
+// enrichStudentClassroomSummary fills transient per-student completion and pending SM-2 counts
+// on loaded classrooms in two batched queries.
+func (r *MySQLClassroomRepository) enrichStudentClassroomSummary(
+	ctx context.Context,
+	classrooms []entities.Classroom,
+	studentID string,
+) {
+	if len(classrooms) == 0 || strings.TrimSpace(studentID) == "" {
+		return
+	}
+
+	lessonSet := make(map[string]struct{})
+	courseSet := make(map[string]struct{})
+	for i := range classrooms {
+		for j := range classrooms[i].ResolvedCourses {
+			course := &classrooms[i].ResolvedCourses[j]
+			courseSet[course.ID] = struct{}{}
+			for _, l := range course.Lessons {
+				if l.ID != "" {
+					lessonSet[l.ID] = struct{}{}
+				}
+			}
+		}
+	}
+
+	completedMap := make(map[string]bool)
+	if len(lessonSet) > 0 {
+		lessonIDs := make([]string, 0, len(lessonSet))
+		for id := range lessonSet {
+			lessonIDs = append(lessonIDs, id)
+		}
+		var doneIDs []string
+		if err := r.db.WithContext(ctx).
+			Model(&entities.UserLessonProgress{}).
+			Where("user_id = ? AND lesson_id IN ? AND (completed_at IS NOT NULL OR progress_percent >= 100.0)", studentID, lessonIDs).
+			Pluck("lesson_id", &doneIDs).Error; err == nil {
+			for _, id := range doneIDs {
+				completedMap[id] = true
+			}
+		}
+	}
+
+	type vocabState struct {
+		uvID      string
+		due       bool
+		difficult bool
+	}
+	byCourse := make(map[string][]vocabState)
+	if len(courseSet) > 0 {
+		courseIDs := make([]string, 0, len(courseSet))
+		for id := range courseSet {
+			courseIDs = append(courseIDs, id)
+		}
+		now := time.Now().UTC()
+		var rows []struct {
+			UVID        string     `gorm:"column:uv_id"`
+			CourseID    string     `gorm:"column:course_id"`
+			IsDifficult bool       `gorm:"column:is_difficult"`
+			EaseFactor  float64    `gorm:"column:ease_factor"`
+			RepNum      int        `gorm:"column:repetition_number"`
+			Interval    int        `gorm:"column:interval_days"`
+			NextReview  *time.Time `gorm:"column:next_review_date"`
+		}
+		if err := r.db.WithContext(ctx).
+			Table("user_vocabularies uv").
+			Select(`uv.id AS uv_id, l.course_id, uv.is_difficult, uv.ease_factor, uv.repetition_number, uv.interval_days, uv.next_review_date`).
+			Joins(`INNER JOIN lesson_items li ON ((uv.content_bank_item_id IS NOT NULL AND uv.content_bank_item_id <> '' AND li.content_bank_item_id = uv.content_bank_item_id) OR (uv.vocabulary_item_id IS NOT NULL AND uv.vocabulary_item_id <> '' AND li.vocabulary_item_id = uv.vocabulary_item_id))`).
+			Joins("INNER JOIN lessons l ON l.id = li.lesson_id").
+			Where("uv.user_id = ? AND l.course_id IN ? AND l.status = ?", studentID, courseIDs, entities.ContentStatusPublished).
+			Scan(&rows).Error; err == nil {
+			for _, row := range rows {
+				mastered := row.RepNum >= 3 && row.Interval >= 7
+				due := row.NextReview == nil || !row.NextReview.After(now)
+				diff := (row.IsDifficult || row.EaseFactor < 2.3) && !mastered
+				if due || diff {
+					byCourse[row.CourseID] = append(byCourse[row.CourseID], vocabState{
+						uvID:      row.UVID,
+						due:       due,
+						difficult: diff,
+					})
+				}
+			}
+		}
+	}
+
+	for i := range classrooms {
+		classrooms[i].StudentCompletedLessonIDs = completedMap
+		seenDue := make(map[string]struct{})
+		seenDiff := make(map[string]struct{})
+		for _, cID := range assignedCourseIDs(classrooms[i]) {
+			for _, st := range byCourse[cID] {
+				if st.due {
+					seenDue[st.uvID] = struct{}{}
+				}
+				if st.difficult {
+					seenDiff[st.uvID] = struct{}{}
+				}
+			}
+		}
+		classrooms[i].StudentDueWords = len(seenDue)
+		classrooms[i].StudentDifficultWords = len(seenDiff)
+	}
 }
 
 type studentVocabMetric struct {

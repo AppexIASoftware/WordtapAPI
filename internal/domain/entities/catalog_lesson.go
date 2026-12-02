@@ -68,9 +68,10 @@ type Course struct {
 	CreatedAt     time.Time     `json:"created_at"`
 	UpdatedAt     time.Time     `json:"updated_at"`
 
-	Author   *User            `gorm:"foreignKey:CreatedBy;constraint:OnDelete:SET NULL" json:"author,omitempty"`
-	Category *ContentCategory `gorm:"foreignKey:CategoryID;constraint:OnDelete:SET NULL" json:"category,omitempty"`
-	Lessons  []Lesson         `gorm:"foreignKey:CourseID;constraint:OnDelete:CASCADE" json:"lessons,omitempty"`
+	Author     *User            `gorm:"foreignKey:CreatedBy;constraint:OnDelete:SET NULL" json:"author,omitempty"`
+	Category   *ContentCategory `gorm:"foreignKey:CategoryID;constraint:OnDelete:SET NULL" json:"category,omitempty"`
+	Lessons    []Lesson         `gorm:"foreignKey:CourseID;constraint:OnDelete:CASCADE" json:"lessons,omitempty"`
+	WordsCount int              `gorm:"-" json:"-"`
 }
 
 func (c *Course) BeforeCreate(tx *gorm.DB) error {
@@ -104,9 +105,11 @@ type Lesson struct {
 	CreatedAt        time.Time     `json:"created_at"`
 	UpdatedAt        time.Time     `json:"updated_at"`
 
-	Course   *Course          `gorm:"foreignKey:CourseID;constraint:OnDelete:CASCADE" json:"course,omitempty"`
-	Category *ContentCategory `gorm:"foreignKey:CategoryID;constraint:OnDelete:SET NULL" json:"category,omitempty"`
-	Items    []LessonItem     `gorm:"foreignKey:LessonID;constraint:OnDelete:CASCADE" json:"items,omitempty"`
+	Course           *Course          `gorm:"foreignKey:CourseID;constraint:OnDelete:CASCADE" json:"course,omitempty"`
+	Category         *ContentCategory `gorm:"foreignKey:CategoryID;constraint:OnDelete:SET NULL" json:"category,omitempty"`
+	Items            []LessonItem     `gorm:"foreignKey:LessonID;constraint:OnDelete:CASCADE" json:"items,omitempty"`
+	WordsCount       int              `gorm:"-" json:"-"`
+	LinkedGamesCount int              `gorm:"-" json:"-"`
 }
 
 func (l *Lesson) BeforeCreate(tx *gorm.DB) error {

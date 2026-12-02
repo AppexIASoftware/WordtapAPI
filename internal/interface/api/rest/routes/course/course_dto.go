@@ -17,6 +17,8 @@ type PublicLessonDTO struct {
 	Status           entities.ContentStatus `json:"status"`
 	SortOrder        int                    `json:"sort_order"`
 	EstimatedMinutes *int                   `json:"estimated_minutes,omitempty"`
+	WordsCount       int                    `json:"words_count"`
+	LinkedGamesCount int                    `json:"linked_games_count"`
 	Items            []entities.LessonItem  `json:"items,omitempty"`
 	CreatedAt        time.Time              `json:"created_at"`
 	UpdatedAt        time.Time              `json:"updated_at"`
@@ -52,6 +54,7 @@ type PublicCourseDTO struct {
 	TargetLang            string                 `json:"target_lang"`
 	Author                *PublicAuthorDTO       `json:"author,omitempty"`
 	LessonsCount          int                    `json:"lessons_count"`
+	WordsCount            int                    `json:"words_count"`
 	TotalEstimatedMinutes int                    `json:"total_estimated_minutes"`
 	Lessons               []PublicLessonDTO      `json:"lessons,omitempty"`
 	CreatedAt             time.Time              `json:"created_at"`
@@ -75,9 +78,15 @@ func toCourseDetailDTO(c *entities.Course, includeLessons bool, includeDraftsAnd
 	publicLessons := make([]PublicLessonDTO, 0)
 	totalMinutes := 0
 	lessonCount := 0
+	courseWords := 0
 	for _, l := range c.Lessons {
 		if includeDraftsAndItems || l.Status == entities.ContentStatusPublished {
 			lessonCount++
+			wc := l.WordsCount
+			if wc == 0 && len(l.Items) > 0 {
+				wc = len(l.Items)
+			}
+			courseWords += wc
 			mins := 15
 			if l.EstimatedMinutes != nil && *l.EstimatedMinutes > 0 {
 				mins = *l.EstimatedMinutes
@@ -94,6 +103,8 @@ func toCourseDetailDTO(c *entities.Course, includeLessons bool, includeDraftsAnd
 					Status:           l.Status,
 					SortOrder:        l.SortOrder,
 					EstimatedMinutes: l.EstimatedMinutes,
+					WordsCount:       wc,
+					LinkedGamesCount: l.LinkedGamesCount,
 					CreatedAt:        l.CreatedAt,
 					UpdatedAt:        l.UpdatedAt,
 				}
@@ -103,6 +114,9 @@ func toCourseDetailDTO(c *entities.Course, includeLessons bool, includeDraftsAnd
 				publicLessons = append(publicLessons, lessonDTO)
 			}
 		}
+	}
+	if courseWords == 0 && c.WordsCount > 0 {
+		courseWords = c.WordsCount
 	}
 
 	var authorDTO *PublicAuthorDTO
@@ -146,6 +160,7 @@ func toCourseDetailDTO(c *entities.Course, includeLessons bool, includeDraftsAnd
 		TargetLang:            c.TargetLang,
 		Author:                authorDTO,
 		LessonsCount:          lessonCount,
+		WordsCount:            courseWords,
 		TotalEstimatedMinutes: totalMinutes,
 		Lessons:               publicLessons,
 		CreatedAt:             c.CreatedAt,

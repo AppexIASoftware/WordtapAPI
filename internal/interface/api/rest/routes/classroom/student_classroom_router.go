@@ -166,20 +166,22 @@ func formatStudentClassroomDTO(cls *entities.Classroom, studentID string, permis
 			continue
 		}
 		hasAccess := resolveClassroomCourseAccess(course, accessByCourse)
-		lessons := studentCourseLessons(cls, course)
+		lessons, courseWords, completedLessons := summarizeStudentCourseLessons(cls, course)
 		lessonCount := len(lessons)
 		assignedCourses = append(assignedCourses, map[string]any{
-			"id":          course.ID,
-			"title":       course.Title,
-			"level":       course.Level,
-			"description": course.Description,
-			"lessonCount": lessonCount,
-			"lessons":     lessons,
-			"available":   true,
-			"has_access":  hasAccess,
-			"access_tier": course.AccessTier,
-			"price_cents": course.PriceCents,
-			"currency":    currencyOrPEN(course.Currency),
+			"id":                      course.ID,
+			"title":                   course.Title,
+			"level":                   course.Level,
+			"description":             course.Description,
+			"lessonCount":             lessonCount,
+			"lessons":                 lessons,
+			"words_count":             courseWords,
+			"completed_lessons_count": completedLessons,
+			"available":               true,
+			"has_access":              hasAccess,
+			"access_tier":             course.AccessTier,
+			"price_cents":             course.PriceCents,
+			"currency":                currencyOrPEN(course.Currency),
 		})
 	}
 
@@ -230,14 +232,17 @@ func formatStudentClassroomDTO(cls *entities.Classroom, studentID string, permis
 		"weeklyGoalWords": weeklyGoal,
 		"teacher":         teacherPayload,
 		"studentProgress": map[string]any{
-			"wordsMastered": wordsMastered,
-			"weeklyGoal":    weeklyGoal,
-			"accuracyPct":   accuracyPct,
-			"streakDays":    streakDays,
+			"wordsMastered":       wordsMastered,
+			"weeklyGoal":          weeklyGoal,
+			"accuracyPct":         accuracyPct,
+			"streakDays":          streakDays,
+			"dueWordsCount":       cls.StudentDueWords,
+			"difficultWordsCount": cls.StudentDifficultWords,
 		},
-		"assignedCourses": assignedCourses,
-		"activeGames":     activeGamesList,
-		"stumbles":        stumbles,
+		"assignedCoursesCount": len(assignedCourses),
+		"assignedCourses":      assignedCourses,
+		"activeGames":          activeGamesList,
+		"stumbles":             stumbles,
 	}
 }
 

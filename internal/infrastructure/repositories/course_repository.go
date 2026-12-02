@@ -61,6 +61,7 @@ func (r *MySQLCourseRepository) FindPublished(ctx context.Context) ([]entities.C
 	if err != nil {
 		return nil, err
 	}
+	populateCourseContentCounts(ctx, r.db, courses)
 	return courses, nil
 }
 
@@ -130,6 +131,9 @@ func (r *MySQLCourseRepository) FindByID(ctx context.Context, id string) (*entit
 	if err != nil {
 		return nil, err
 	}
+	one := []entities.Course{course}
+	populateCourseContentCounts(ctx, r.db, one)
+	course = one[0]
 	return &course, nil
 }
 

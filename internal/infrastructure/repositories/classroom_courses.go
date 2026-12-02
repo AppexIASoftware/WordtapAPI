@@ -32,6 +32,7 @@ func (r *MySQLClassroomRepository) loadAssignedCourses(ctx context.Context, clas
 		Where("id IN ? AND status = ?", keys, entities.ContentStatusPublished).Find(&courses).Error; err != nil {
 		return err
 	}
+	populateCourseContentCounts(ctx, r.db, courses)
 	byID := make(map[string]entities.Course, len(courses))
 	for _, course := range courses {
 		byID[course.ID] = course

@@ -30,11 +30,14 @@ type Classroom struct {
 	UpdatedAt              time.Time  `json:"updated_at"`
 
 	// Relaciones
-	Teacher         *User                 `gorm:"foreignKey:TeacherID" json:"teacher,omitempty"`
-	Course          *Course               `gorm:"foreignKey:CourseID" json:"course,omitempty"`
-	ResolvedCourses []Course              `gorm:"-" json:"-"`
-	Enrollments     []ClassroomEnrollment `gorm:"foreignKey:ClassroomID;constraint:OnDelete:CASCADE" json:"enrollments,omitempty"`
-	Stumbles        []StudentStumble      `gorm:"foreignKey:ClassroomID;constraint:OnDelete:CASCADE" json:"stumbles,omitempty"`
+	Teacher                   *User                 `gorm:"foreignKey:TeacherID" json:"teacher,omitempty"`
+	Course                    *Course               `gorm:"foreignKey:CourseID" json:"course,omitempty"`
+	ResolvedCourses           []Course              `gorm:"-" json:"-"`
+	Enrollments               []ClassroomEnrollment `gorm:"foreignKey:ClassroomID;constraint:OnDelete:CASCADE" json:"enrollments,omitempty"`
+	Stumbles                  []StudentStumble      `gorm:"foreignKey:ClassroomID;constraint:OnDelete:CASCADE" json:"stumbles,omitempty"`
+	StudentDueWords           int                   `gorm:"-" json:"-"`
+	StudentDifficultWords     int                   `gorm:"-" json:"-"`
+	StudentCompletedLessonIDs map[string]bool       `gorm:"-" json:"-"`
 }
 
 func (c *Classroom) BeforeCreate(tx *gorm.DB) error {

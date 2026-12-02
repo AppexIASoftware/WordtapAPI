@@ -43,7 +43,7 @@ func (r *MySQLClassroomRepository) FindByID(ctx context.Context, id string) (*en
 		return nil, err
 	}
 	slice := []entities.Classroom{classroom}
-	if err := r.enrichClassroomsDiagnostics(ctx, slice); err != nil {
+	if err := r.enrichClassroomsDiagnostics(ctx, slice, true); err != nil {
 		return nil, err
 	}
 	classroom = slice[0]
@@ -78,7 +78,7 @@ func (r *MySQLClassroomRepository) FindByTeacher(ctx context.Context, teacherID 
 	if err != nil {
 		return nil, err
 	}
-	if err := r.enrichClassroomsDiagnostics(ctx, classrooms); err != nil {
+	if err := r.enrichClassroomsDiagnostics(ctx, classrooms, true); err != nil {
 		return nil, err
 	}
 	return classrooms, nil
@@ -98,9 +98,10 @@ func (r *MySQLClassroomRepository) FindByStudent(ctx context.Context, studentID 
 	if err != nil {
 		return nil, err
 	}
-	if err := r.enrichClassroomsDiagnostics(ctx, classrooms); err != nil {
+	if err := r.enrichClassroomsDiagnostics(ctx, classrooms, false); err != nil {
 		return nil, err
 	}
+	r.enrichStudentClassroomSummary(ctx, classrooms, studentID)
 	return classrooms, nil
 }
 
