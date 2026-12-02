@@ -105,21 +105,40 @@ func IsUserDueAt(u ScheduledUser, nowUTC time.Time) bool {
 	return localNow.Hour() == 9
 }
 
-func slotMatchesLocalTime(slot ScheduledSlot, localNow time.Time) bool {
-	parts := strings.Split(strings.TrimSpace(slot.LocalTime), ":")
+func parseSlotHour(raw string) (int, bool) {
+	t := strings.TrimSpace(raw)
+	if parsed, err := time.Parse(time.RFC3339, t); err == nil {
+		return parsed.Hour(), true
+	}
+	parts := strings.Split(t, ":")
 	if len(parts) < 2 {
-		return false
+		return 0, false
 	}
 	hour, err := strconv.Atoi(parts[0])
-	if err != nil || hour != localNow.Hour() {
+	if err != nil || hour < 0 || hour > 23 {
+		return 0, false
+	}
+	return hour, true
+}
+
+func slotMatchesLocalTime(slot ScheduledSlot, localNow time.Time) bool {
+	hour, ok := parseSlotHour(slot.LocalTime)
+	if !ok || hour != localNow.Hour() {
 		return false
 	}
 	if strings.TrimSpace(slot.DaysOfWeek) == "" {
 		return true
 	}
-	weekdayStr := strconv.Itoa(int(localNow.Weekday()))
+	goWeekday := int(localNow.Weekday())
+	isoWeekday := goWeekday
+	if isoWeekday == 0 {
+		isoWeekday = 7
+	}
+	goStr := strconv.Itoa(goWeekday)
+	isoStr := strconv.Itoa(isoWeekday)
 	for _, d := range strings.Split(slot.DaysOfWeek, ",") {
-		if strings.TrimSpace(d) == weekdayStr {
+		trimmed := strings.TrimSpace(d)
+		if trimmed == goStr || trimmed == isoStr {
 			return true
 		}
 	}

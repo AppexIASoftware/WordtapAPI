@@ -34,6 +34,7 @@ func (s *MySQLScheduledPushStore) ListDueCandidateUsers(ctx context.Context, hou
 			"np.enabled = ? AND np.daily_word_enabled = ? AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.user_id = np.user_id AND n.notification_type = ? AND n.sent_at >= ?)",
 			true, true, entities.NotificationTypeDailyWord, hourStartUTC.UTC(),
 		).
+		Limit(1000).
 		Scan(&prefs).Error
 	if err != nil {
 		return nil, err
@@ -98,6 +99,7 @@ func (s *MySQLScheduledPushStore) ListSM2ReminderCandidates(
 		).
 		Group("np.user_id, np.timezone, nsm.mode").
 		Having("COUNT(uv.id) >= ?", minDue).
+		Limit(1000).
 		Scan(&rows).Error
 	if err != nil {
 		return nil, err

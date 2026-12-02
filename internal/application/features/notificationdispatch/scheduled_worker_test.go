@@ -55,3 +55,39 @@ func TestScheduledPushWorker_TimezoneAndDedupe(t *testing.T) {
 		t.Fatalf("unexpected dispatched order: %v", disp.dispatched)
 	}
 }
+
+func TestScheduledPushWorker_RFC3339AndSundayISODay(t *testing.T) {
+	// 2026-11-22 is Sunday (Go Weekday = 0, ISO/App Weekday = 7).
+	nowUTC := time.Date(2026, 11, 22, 14, 15, 0, 0, time.UTC)
+
+	store := &stubScheduledStore{
+		users: []ScheduledUser{
+			{
+				UserID:   "u-lima-sunday-rfc3339",
+				Timezone: "America/Lima",
+				Mode:     "custom",
+				Schedules: []ScheduledSlot{
+					{LocalTime: "2008-11-30T09:00:00Z", DaysOfWeek: "1,2,3,4,5,6,7"},
+				},
+			},
+			{
+				UserID:   "u-lima-monday-only",
+				Timezone: "America/Lima",
+				Mode:     "custom",
+				Schedules: []ScheduledSlot{
+					{LocalTime: "09:00:00", DaysOfWeek: "1"},
+				},
+			},
+		},
+	}
+	disp := &stubDispatcher{}
+	worker := NewScheduledPushWorker(store, disp)
+
+	sent, err := worker.RunOnce(context.Background(), nowUTC)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if sent != 1 || len(disp.dispatched) != 1 || disp.dispatched[0] != "u-lima-sunday-rfc3339" {
+		t.Fatalf("expected only u-lima-sunday-rfc3339, got sent=%d list=%v", sent, disp.dispatched)
+	}
+}

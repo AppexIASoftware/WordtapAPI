@@ -16,6 +16,7 @@ func TestDecodeLegacySchedule(t *testing.T) {
 		{"standard", "09:00:00", "1,2,7", "09:00", false, false, []int{1, 2, 7}},
 		{"retain seconds", "09:00:30", "1, 7", "09:00:30", true, false, []int{1, 7}},
 		{"already short", "09:00", "5", "09:00", true, false, []int{5}},
+		{"rfc3339 time", "2008-11-30T09:00:00Z", "1,2", "09:00", true, false, []int{1, 2}},
 		{"invalid stored days", "09:00:00", "0", "", false, true, nil},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

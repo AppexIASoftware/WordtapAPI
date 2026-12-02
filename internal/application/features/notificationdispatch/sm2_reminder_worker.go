@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -91,8 +93,7 @@ func (w *SM2ReminderWorker) RunOnce(ctx context.Context, nowUTC time.Time) (int,
 		return 0, err
 	}
 
-	sent := 0
-	actionURL := "/daily-review"
+	due := make([]SM2ReminderCandidate, 0, len(candidates))
 	for _, c := range candidates {
 		su := ScheduledUser{
 			UserID:    c.UserID,
@@ -100,39 +101,128 @@ func (w *SM2ReminderWorker) RunOnce(ctx context.Context, nowUTC time.Time) (int,
 			Mode:      c.Mode,
 			Schedules: c.Schedules,
 		}
-		if !IsUserDueAt(su, nowUTC) {
-			continue
+		if IsUserDueAt(su, nowUTC) {
+			due = append(due, c)
 		}
+	}
+	if len(due) == 0 {
+		return 0, nil
+	}
 
+	actionURL := "/daily-review"
+	notifications := make([]entities.Notification, len(due))
+	dueUserIDs := make([]string, len(due))
+	for i, c := range due {
 		title := fmt.Sprintf("Tienes %d palabras para repasar hoy", c.DueCount)
 		body := "Mantén tu retención al día completando una sesión breve de repaso."
-		if w.inboxRepo != nil {
-			if err := w.inboxRepo.Create(ctx, &entities.Notification{
-				ID:               uuid.NewString(),
-				UserID:           c.UserID,
-				NotificationType: entities.NotificationTypeReminder,
-				Title:            title,
-				Body:             body,
-				ActionURL:        &actionURL,
-				SentAt:           &nowUTC,
-				CreatedAt:        nowUTC,
-			}); err != nil {
-				continue
-			}
+		notifications[i] = entities.Notification{
+			ID:               uuid.NewString(),
+			UserID:           c.UserID,
+			NotificationType: entities.NotificationTypeReminder,
+			Title:            title,
+			Body:             body,
+			ActionURL:        &actionURL,
+			SentAt:           &nowUTC,
+			CreatedAt:        nowUTC,
 		}
-
-		if w.pushSender != nil && w.deviceRepo != nil {
-			if tokens, err := w.deviceRepo.GetTokensByUser(ctx, c.UserID); err == nil {
-				data := map[string]string{
-					"type":       string(entities.NotificationTypeReminder),
-					"action_url": actionURL,
-				}
-				for _, token := range tokens {
-					_ = w.pushSender.Send(ctx, token, title, body, data)
-				}
-			}
-		}
-		sent++
+		dueUserIDs[i] = c.UserID
 	}
-	return sent, nil
+
+	if w.inboxRepo != nil {
+		if err := w.inboxRepo.CreateBatch(ctx, notifications); err != nil {
+			return 0, err
+		}
+	}
+
+	if w.pushSender != nil && w.deviceRepo != nil {
+		tokensByUser := fetchTokensMap(ctx, w.deviceRepo, dueUserIDs)
+		dispatchPushJobsConcurrently(ctx, w.pushSender, due, notifications, tokensByUser, actionURL)
+	}
+	return len(due), nil
+}
+
+type tokenMapProvider interface {
+	GetTokensByUsersMap(ctx context.Context, userIDs []string) (map[string][]string, error)
+}
+
+func fetchTokensMap(ctx context.Context, deviceRepo domainRepo.DeviceRepository, userIDs []string) map[string][]string {
+	if batchRepo, ok := deviceRepo.(tokenMapProvider); ok {
+		if m, err := batchRepo.GetTokensByUsersMap(ctx, userIDs); err == nil {
+			return m
+		}
+	}
+	out := make(map[string][]string, len(userIDs))
+	for _, uid := range userIDs {
+		if tokens, err := deviceRepo.GetTokensByUser(ctx, uid); err == nil && len(tokens) > 0 {
+			out[uid] = tokens
+		}
+	}
+	return out
+}
+
+type pushDispatchJob struct {
+	token string
+	title string
+	body  string
+}
+
+func dispatchPushJobsConcurrently(
+	ctx context.Context,
+	sender push.PushSender,
+	due []SM2ReminderCandidate,
+	notifications []entities.Notification,
+	tokensByUser map[string][]string,
+	actionURL string,
+) {
+	jobs := make([]pushDispatchJob, 0, len(due))
+	for i, c := range due {
+		for _, tok := range tokensByUser[c.UserID] {
+			jobs = append(jobs, pushDispatchJob{
+				token: tok,
+				title: notifications[i].Title,
+				body:  notifications[i].Body,
+			})
+		}
+	}
+	data := map[string]string{
+		"type":       string(entities.NotificationTypeReminder),
+		"action_url": actionURL,
+	}
+	runPushJobPool(ctx, sender, jobs, data)
+}
+
+func runPushJobPool(
+	ctx context.Context,
+	sender push.PushSender,
+	jobs []pushDispatchJob,
+	data map[string]string,
+) int {
+	if len(jobs) == 0 {
+		return 0
+	}
+	ch := make(chan pushDispatchJob, len(jobs))
+	for _, j := range jobs {
+		ch <- j
+	}
+	close(ch)
+
+	workerCount := 8
+	if len(jobs) < workerCount {
+		workerCount = len(jobs)
+	}
+	var sent atomic.Int64
+	var wg sync.WaitGroup
+	for i := 0; i < workerCount; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for j := range ch {
+				if err := sender.Send(ctx, j.token, j.title, j.body, data); err == nil {
+					sent.Add(1)
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	return int(sent.Load())
 }

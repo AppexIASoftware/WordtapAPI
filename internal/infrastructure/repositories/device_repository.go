@@ -51,6 +51,29 @@ func (r *MySQLDeviceRepository) GetTokensByUsers(ctx context.Context, userIDs []
 	return tokens, err
 }
 
+// GetTokensByUsersMap fetches push tokens grouped by user_id in a single query.
+func (r *MySQLDeviceRepository) GetTokensByUsersMap(ctx context.Context, userIDs []string) (map[string][]string, error) {
+	result := make(map[string][]string, len(userIDs))
+	if len(userIDs) == 0 {
+		return result, nil
+	}
+	var rows []struct {
+		UserID    string `gorm:"column:user_id"`
+		PushToken string `gorm:"column:push_token"`
+	}
+	err := r.db.WithContext(ctx).Model(&entities.UserDevice{}).
+		Select("user_id, push_token").
+		Where("user_id IN ? AND push_token IS NOT NULL AND push_token != ''", userIDs).
+		Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		result[row.UserID] = append(result[row.UserID], row.PushToken)
+	}
+	return result, nil
+}
+
 func (r *MySQLDeviceRepository) GetAllTokens(ctx context.Context) ([]string, error) {
 	var tokens []string
 	err := r.db.WithContext(ctx).Model(&entities.UserDevice{}).

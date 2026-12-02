@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -52,12 +53,21 @@ func (r *MySQLNotificationPreferences) Put(ctx context.Context, userID string, u
 			if err := tx.Where("user_id = ? AND notification_type = ?", userID, entities.NotificationTypeReminder).Delete(&entities.NotificationSchedule{}).Error; err != nil {
 				return err
 			}
+			seenClocks := make(map[string]bool, len(update.Schedules))
 			for _, schedule := range update.Schedules {
+				localClock := normalizeScheduleClock(schedule.Time)
+				if len(localClock) == 5 {
+					localClock += ":00"
+				}
+				if seenClocks[localClock] {
+					continue
+				}
+				seenClocks[localClock] = true
 				days := make([]string, len(schedule.Days))
 				for i, day := range schedule.Days {
 					days[i] = strconv.Itoa(day)
 				}
-				row := map[string]any{"id": uuid.NewString(), "user_id": userID, "notification_type": entities.NotificationTypeReminder, "local_time": schedule.Time + ":00", "days_of_week": strings.Join(days, ","), "is_enabled": *schedule.Enabled}
+				row := map[string]any{"id": uuid.NewString(), "user_id": userID, "notification_type": entities.NotificationTypeReminder, "local_time": localClock, "days_of_week": strings.Join(days, ","), "is_enabled": *schedule.Enabled}
 				if err := tx.Table("notification_schedules").Create(row).Error; err != nil {
 					return err
 				}
@@ -83,12 +93,32 @@ func readNotificationPreferences(tx *gorm.DB, userID string) (*notification.Pref
 	if err := tx.Where("user_id = ? AND notification_type = ?", userID, entities.NotificationTypeReminder).Order("local_time, id").Find(&rows).Error; err != nil {
 		return nil, err
 	}
+	seenTimes := make(map[string]bool, len(rows))
+	hasNonZero := false
 	for _, row := range rows {
 		schedule, err := decodeLegacySchedule(row)
 		if err != nil {
 			return nil, err
 		}
+		if seenTimes[schedule.Time] {
+			continue
+		}
+		seenTimes[schedule.Time] = true
+		if schedule.Time != "00:00" {
+			hasNonZero = true
+		}
 		result.Schedules = append(result.Schedules, schedule)
+	}
+	if hasNonZero {
+		cleaned := make([]notification.Schedule, 0, len(result.Schedules))
+		for _, s := range result.Schedules {
+			if s.Time != "00:00" {
+				cleaned = append(cleaned, s)
+			}
+		}
+		result.Schedules = cleaned
+	} else if len(result.Schedules) == 1 && result.Schedules[0].Time == "00:00" {
+		result.Schedules[0].Time = "09:00"
 	}
 	if len(rows) > 0 {
 		result.Mode = notification.ModeCustom
@@ -115,9 +145,16 @@ func decodeLegacySchedule(row entities.NotificationSchedule) (notification.Sched
 		}
 		days = append(days, day)
 	}
-	t := row.LocalTime
-	if len(t) == 8 {
-		t = strings.TrimSuffix(t, ":00")
+	return notification.Schedule{Time: normalizeScheduleClock(row.LocalTime), Days: days, Enabled: row.IsEnabled}, nil
+}
+
+func normalizeScheduleClock(raw string) string {
+	t := strings.TrimSpace(raw)
+	if parsed, err := time.Parse(time.RFC3339, t); err == nil {
+		return parsed.Format("15:04")
 	}
-	return notification.Schedule{Time: t, Days: days, Enabled: row.IsEnabled}, nil
+	if len(t) == 8 {
+		return strings.TrimSuffix(t, ":00")
+	}
+	return t
 }

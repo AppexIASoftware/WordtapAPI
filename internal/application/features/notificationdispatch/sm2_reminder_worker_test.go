@@ -40,7 +40,11 @@ func (s *stubInboxForWorker) Create(_ context.Context, n *entities.Notification)
 	s.items = append(s.items, n)
 	return nil
 }
-func (s *stubInboxForWorker) CreateBatch(_ context.Context, _ []entities.Notification) error {
+func (s *stubInboxForWorker) CreateBatch(_ context.Context, batch []entities.Notification) error {
+	for i := range batch {
+		item := batch[i]
+		s.items = append(s.items, &item)
+	}
 	return nil
 }
 func (s *stubInboxForWorker) List(_ context.Context, _ string, _ int, _ *inbox.Cursor) (inbox.Page, error) {
