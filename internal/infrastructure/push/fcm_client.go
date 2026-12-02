@@ -170,6 +170,14 @@ func (c *FCMClient) Send(ctx context.Context, token, title, body string, data ma
 			"title": title,
 			"body":  body,
 		},
+		"android": map[string]any{
+			"priority": "HIGH",
+			"notification": map[string]string{
+				"icon":       "ic_stat_wordtap",
+				"color":      "#00A86B",
+				"channel_id": "wordtap_daily_word",
+			},
+		},
 	}
 	if len(data) > 0 {
 		message["data"] = data
