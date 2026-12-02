@@ -56,7 +56,7 @@ func (r *MySQLCourseRepository) FindPublished(ctx context.Context) ([]entities.C
 			return db.Where("status = ?", entities.ContentStatusPublished).
 				Order(accessTierOrder("lessons.access_tier") + ", lessons.sort_order ASC, lessons.created_at ASC")
 		}).
-		Order(accessTierOrder("access_tier") + ", sort_order ASC, created_at DESC").
+		Order(accessTierOrder("access_tier") + ", sort_order ASC, created_at ASC").
 		Find(&courses).Error
 	if err != nil {
 		return nil, err
