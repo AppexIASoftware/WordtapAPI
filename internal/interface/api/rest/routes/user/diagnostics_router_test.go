@@ -18,8 +18,22 @@ import (
 )
 
 type stubDiagRepo struct {
-	diag  *domainRepo.AdminGlobalDiagnostics
-	items []domainRepo.AdminStudentVocabularyItem
+	diag              *domainRepo.AdminGlobalDiagnostics
+	items             []domainRepo.AdminStudentVocabularyItem
+	globalStumbles    *domainRepo.GlobalStumblesResult
+	resolvedTargets   []string
+	lastTargetArgs    [3]string
+	lastStumblesQuery domainRepo.GlobalStumblesFilter
+}
+
+func (s *stubDiagRepo) ListGlobalStumbles(_ context.Context, filter domainRepo.GlobalStumblesFilter) (*domainRepo.GlobalStumblesResult, error) {
+	s.lastStumblesQuery = filter
+	return s.globalStumbles, nil
+}
+
+func (s *stubDiagRepo) ResolveGlobalReinforceTargets(_ context.Context, courseID, level, target string, _ []notificationdispatch.ReinforceTermInput) ([]string, error) {
+	s.lastTargetArgs = [3]string{courseID, level, target}
+	return s.resolvedTargets, nil
 }
 
 func (s *stubDiagRepo) ListStudentVocabulary(_ context.Context, studentID string, _ domainRepo.VocabularyFilterType, _ string, _, _ int) ([]domainRepo.AdminStudentVocabularyItem, int64, error) {
@@ -75,10 +89,18 @@ func TestAdminDiagnosticsRouter(t *testing.T) {
 		diag: &domainRepo.AdminGlobalDiagnostics{
 			StudentsTracked: 8,
 			TotalDueReviews: 24,
+			Courses:         []domainRepo.GlobalStumbleCourseOption{{ID: "c-1", Title: "Inglés A1"}},
 			CriticalTerms:   []domainRepo.AdminGlobalCriticalTerm{{Term: "through", FailRatePercent: 60}},
 			AtRiskStudents:  []domainRepo.AdminAtRiskStudent{{ID: "stu-1", Name: "Ana", DueCount: 6}},
 		},
 		items: []domainRepo.AdminStudentVocabularyItem{{ID: "uv-1", Term: "through", Status: "difficult"}},
+		globalStumbles: &domainRepo.GlobalStumblesResult{
+			Terms:        []domainRepo.AdminGlobalCriticalTerm{{ItemID: "cb-1", ItemKind: "content_bank", Term: "backpack", FailRatePercent: 80}},
+			Courses:      []domainRepo.GlobalStumbleCourseOption{{ID: "c-1", Title: "Inglés A1"}},
+			TargetCounts: domainRepo.GlobalStumbleTargetCounts{All: 10, Struggling: 4},
+			Threshold:    20,
+		},
+		resolvedTargets: []string{"stu-1", "stu-2"},
 	}
 	settingRepo := &stubDiagSettingRepo{data: map[string]string{}}
 	reinforceHandler := notificationdispatch.NewReinforceStudentTermsHandler(&stubReinforceStoreRoute{}, nil, nil, nil)
@@ -96,6 +118,18 @@ func TestAdminDiagnosticsRouter(t *testing.T) {
 		e.ServeHTTP(rec, req)
 		if rec.Code != http.StatusOK {
 			t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
+		}
+		var diagResp struct {
+			Diagnostics struct {
+				Courses []domainRepo.GlobalStumbleCourseOption `json:"courses"`
+			} `json:"diagnostics"`
+			Policy entities.SM2Policy `json:"policy"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &diagResp); err != nil {
+			t.Fatalf("unmarshal diagnostics: %v", err)
+		}
+		if len(diagResp.Diagnostics.Courses) != 1 || diagResp.Diagnostics.Courses[0].ID != "c-1" {
+			t.Fatalf("expected diagnostics courses included, got %+v", diagResp.Diagnostics.Courses)
 		}
 	})
 
@@ -132,12 +166,46 @@ func TestAdminDiagnosticsRouter(t *testing.T) {
 			t.Fatalf("expected 200 vocabulary, got %d", recV.Code)
 		}
 
-		reqR := httptest.NewRequest(http.MethodPost, "/api/v1/admin/students/stu-1/reinforce", bytes.NewBufferString(`{"terms":[{"term":"through"}]}`))
+		reqR := httptest.NewRequest(http.MethodPost, "/api/v1/admin/students/stu-1/reinforce", bytes.NewBufferString(`{"terms":[{"term":"through"}],"game_key":"scramble"}`))
 		reqR.Header.Set("Content-Type", "application/json")
 		recR := httptest.NewRecorder()
 		e.ServeHTTP(recR, reqR)
 		if recR.Code != http.StatusOK {
 			t.Fatalf("expected 200 reinforce, got %d: %s", recR.Code, recR.Body.String())
+		}
+	})
+
+	t.Run("GET stumbles and POST bulk reinforce with filters", func(t *testing.T) {
+		reqS := httptest.NewRequest(http.MethodGet, "/api/v1/admin/students/stumbles?course_id=c-1&level=a1&min_fail=20", nil)
+		recS := httptest.NewRecorder()
+		e.ServeHTTP(recS, reqS)
+		if recS.Code != http.StatusOK {
+			t.Fatalf("expected 200 stumbles, got %d: %s", recS.Code, recS.Body.String())
+		}
+		if diagRepo.lastStumblesQuery.CourseID != "c-1" || diagRepo.lastStumblesQuery.Level != "a1" || diagRepo.lastStumblesQuery.MinFailRate != 20 {
+			t.Fatalf("unexpected stumbles filter: %+v", diagRepo.lastStumblesQuery)
+		}
+		var stumblesResp domainRepo.GlobalStumblesResult
+		if err := json.Unmarshal(recS.Body.Bytes(), &stumblesResp); err != nil {
+			t.Fatalf("unmarshal stumbles: %v", err)
+		}
+		if stumblesResp.Policy == nil || stumblesResp.Policy.CriticalFailThreshold <= 0 {
+			t.Fatalf("expected policy embedded in stumbles response, got %+v", stumblesResp.Policy)
+		}
+
+		reqB := httptest.NewRequest(
+			http.MethodPost,
+			"/api/v1/admin/students/reinforce",
+			bytes.NewBufferString(`{"terms":[{"item_id":"cb-1","term":"backpack"}],"course_id":"c-1","level":"a1","target":"struggling","game_key":"speed"}`),
+		)
+		reqB.Header.Set("Content-Type", "application/json")
+		recB := httptest.NewRecorder()
+		e.ServeHTTP(recB, reqB)
+		if recB.Code != http.StatusOK {
+			t.Fatalf("expected 200 bulk reinforce, got %d: %s", recB.Code, recB.Body.String())
+		}
+		if diagRepo.lastTargetArgs != [3]string{"c-1", "a1", "struggling"} {
+			t.Fatalf("unexpected target args: %v", diagRepo.lastTargetArgs)
 		}
 	})
 }

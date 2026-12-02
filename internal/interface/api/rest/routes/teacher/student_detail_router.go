@@ -1,6 +1,7 @@
 package teacher
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -83,8 +84,13 @@ func (r *StudentDetailRouter) GetDetail(c *echo.Context) error {
 	return c.JSON(http.StatusOK, detail)
 }
 
+type scopedVocabularyReader interface {
+	ListScopedVocabulary(ctx context.Context, teacherID, studentID, courseID string, filter domainRepo.VocabularyFilterType, search string, limit, offset int) ([]domainRepo.AdminStudentVocabularyItem, int64, []infraRepo.TeacherCourseOption, error)
+}
+
 // ListVocabulary handles GET /api/v1/teacher/students/:id/vocabulary.
 func (r *StudentDetailRouter) ListVocabulary(c *echo.Context) error {
+	teacherID, _ := c.Get("user_id").(string)
 	studentID := strings.TrimSpace(c.Param("id"))
 	if studentID == "" {
 		return response.Fail(c, http.StatusBadRequest, "Identificador de estudiante inválido.")
@@ -101,28 +107,37 @@ func (r *StudentDetailRouter) ListVocabulary(c *echo.Context) error {
 		c.QueryParam("limit"),
 		c.QueryParam("offset"),
 	)
+	courseID := strings.TrimSpace(c.QueryParam("course_id"))
 
-	items, total, err := r.diagRepo.ListStudentVocabulary(
-		c.Request().Context(),
-		studentID,
-		q.Filter,
-		q.Search,
-		q.Limit,
-		q.Offset,
+	var (
+		items   []domainRepo.AdminStudentVocabularyItem
+		total   int64
+		courses []infraRepo.TeacherCourseOption
+		err     error
 	)
+	if scoped, isScoped := r.teacherStudentRepo.(scopedVocabularyReader); isScoped {
+		items, total, courses, err = scoped.ListScopedVocabulary(c.Request().Context(), teacherID, studentID, courseID, q.Filter, q.Search, q.Limit, q.Offset)
+	} else {
+		items, total, err = r.diagRepo.ListStudentVocabulary(c.Request().Context(), studentID, q.Filter, q.Search, q.Limit, q.Offset)
+	}
 	if err != nil {
 		return response.Error(c, http.StatusInternalServerError, "No se pudo consultar el vocabulario.", err)
 	}
-	return c.JSON(http.StatusOK, map[string]any{
+	res := map[string]any{
 		"items":  items,
 		"total":  total,
 		"limit":  q.Limit,
 		"offset": q.Offset,
-	})
+	}
+	if courses != nil {
+		res["courses"] = courses
+	}
+	return c.JSON(http.StatusOK, res)
 }
 
 type reinforceTeacherStudentRequest struct {
 	Terms   []notificationdispatch.ReinforceTermInput `json:"terms"`
+	GameKey string                                    `json:"game_key"`
 	Title   string                                    `json:"title"`
 	Message string                                    `json:"message"`
 }
@@ -149,6 +164,7 @@ func (r *StudentDetailRouter) ReinforceStudent(c *echo.Context) error {
 		Terms:      req.Terms,
 		Title:      req.Title,
 		Message:    req.Message,
+		ActionURL:  notificationdispatch.BuildDailyReviewActionURL(req.GameKey),
 	})
 	if err != nil {
 		return response.Fail(c, http.StatusBadRequest, err.Error())

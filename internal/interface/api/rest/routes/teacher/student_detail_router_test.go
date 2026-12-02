@@ -31,6 +31,18 @@ func (s *stubTeacherStudentRepo) GetScopedDetail(_ context.Context, teacherID, s
 	return s.detail, nil
 }
 
+type stubScopedVocabTeacherRepo struct {
+	*stubTeacherStudentRepo
+	gotTeacherID string
+	gotCourseID  string
+}
+
+func (s *stubScopedVocabTeacherRepo) ListScopedVocabulary(_ context.Context, teacherID, _, courseID string, _ domainRepo.VocabularyFilterType, _ string, _, _ int) ([]domainRepo.AdminStudentVocabularyItem, int64, []infraRepo.TeacherCourseOption, error) {
+	s.gotTeacherID = teacherID
+	s.gotCourseID = courseID
+	return []domainRepo.AdminStudentVocabularyItem{{ID: "uv-scoped", Term: "course-word", Status: "learning"}}, 1, []infraRepo.TeacherCourseOption{{ID: "c-1", Title: "Curso 1"}}, nil
+}
+
 type stubTeacherDiagRepo struct{}
 
 func (s *stubTeacherDiagRepo) ListStudentVocabulary(_ context.Context, _ string, _ domainRepo.VocabularyFilterType, _ string, _, _ int) ([]domainRepo.AdminStudentVocabularyItem, int64, error) {
@@ -100,6 +112,20 @@ func TestTeacherStudentDetailRouter(t *testing.T) {
 		e.ServeHTTP(recR, reqR)
 		if recR.Code != http.StatusOK {
 			t.Fatalf("expected 200 reinforce, got %d: %s", recR.Code, recR.Body.String())
+		}
+	})
+
+	t.Run("prefers course-scoped vocabulary reader when implemented", func(t *testing.T) {
+		scopedRepo := &stubScopedVocabTeacherRepo{stubTeacherStudentRepo: repo}
+		scopedRouter := NewStudentDetailRouter(scopedRepo, &stubTeacherDiagRepo{}, handler)
+		e := echo.New()
+		scopedRouter.RegisterRoutes(e.Group("/api/v1"), withUser("t-1"), allow, allow)
+
+		reqV := httptest.NewRequest(http.MethodGet, "/api/v1/teacher/students/stu-1/vocabulary?course_id=c-1", nil)
+		recV := httptest.NewRecorder()
+		e.ServeHTTP(recV, reqV)
+		if recV.Code != http.StatusOK || scopedRepo.gotTeacherID != "t-1" || scopedRepo.gotCourseID != "c-1" {
+			t.Fatalf("expected 200 with teacherID=t-1 courseID=c-1, got code=%d teacherID=%q courseID=%q", recV.Code, scopedRepo.gotTeacherID, scopedRepo.gotCourseID)
 		}
 	})
 }

@@ -21,8 +21,18 @@ func NewMySQLAdminStudentRepository(db *gorm.DB) *MySQLAdminStudentRepository {
 	return &MySQLAdminStudentRepository{db: db}
 }
 
-// GetStudentDetail returns profile, learning stats, course progress, and classroom enrollments.
+// GetStudentDetail returns profile, learning stats, and platform-published course/SM-2 progress (no teacher classroom data).
 func (r *MySQLAdminStudentRepository) GetStudentDetail(ctx context.Context, studentID string) (*domainRepo.AdminStudentDetail, error) {
+	return r.getStudentDetailWithScope(ctx, studentID, true)
+}
+
+// GetTeacherBaseStudentDetail returns base student profile and published courses across authors
+// so MySQLTeacherStudentRepository can scope them strictly to that teacher's classrooms.
+func (r *MySQLAdminStudentRepository) GetTeacherBaseStudentDetail(ctx context.Context, studentID string) (*domainRepo.AdminStudentDetail, error) {
+	return r.getStudentDetailWithScope(ctx, studentID, false)
+}
+
+func (r *MySQLAdminStudentRepository) getStudentDetailWithScope(ctx context.Context, studentID string, platformOnly bool) (*domainRepo.AdminStudentDetail, error) {
 	var student entities.User
 	err := r.db.WithContext(ctx).
 		Preload("LearningStats").
@@ -81,12 +91,16 @@ func (r *MySQLAdminStudentRepository) GetStudentDetail(ctx context.Context, stud
 		CompletedLessons int
 		LastActivityAt   *time.Time
 	}
-	r.db.WithContext(ctx).
+	courseQuery := r.db.WithContext(ctx).
 		Table("user_lesson_progresses ulp").
 		Select("c.id as course_id, c.title as course_title, COUNT(DISTINCT ulp.lesson_id) as completed_lessons, MAX(ulp.updated_at) as last_activity_at").
 		Joins("INNER JOIN lessons l ON l.id = ulp.lesson_id").
 		Joins("INNER JOIN courses c ON c.id = l.course_id").
-		Where("ulp.user_id = ?", studentID).
+		Where("ulp.user_id = ? AND c.status = ? AND l.status = ?", studentID, entities.ContentStatusPublished, entities.ContentStatusPublished)
+	if platformOnly {
+		courseQuery = courseQuery.Where("c.owner_type = ?", entities.OwnerTypePlatform)
+	}
+	courseQuery.
 		Group("c.id, c.title").
 		Order("last_activity_at DESC").
 		Scan(&courseRows)
@@ -131,21 +145,6 @@ func (r *MySQLAdminStudentRepository) GetStudentDetail(ctx context.Context, stud
 		}
 	}
 
-	var classrooms []domainRepo.AdminStudentClassroom
-	if err := r.db.WithContext(ctx).
-		Table("classroom_enrollments ce").
-		Select("c.id as classroom_id, c.name as classroom_name, COALESCE(u.name, 'Docente') as teacher_name, ce.enrolled_at as enrolled_at").
-		Joins("INNER JOIN classrooms c ON c.id = ce.classroom_id").
-		Joins("LEFT JOIN users u ON u.id = c.teacher_id").
-		Where("ce.student_id = ?", studentID).
-		Order("ce.enrolled_at DESC").
-		Scan(&classrooms).Error; err != nil {
-		return nil, err
-	}
-	if classrooms != nil {
-		detail.Classrooms = classrooms
-	}
-
 	var sm2Agg struct {
 		TotalTracked  int `gorm:"column:total_tracked"`
 		DueCount      int `gorm:"column:due_count"`
@@ -153,6 +152,61 @@ func (r *MySQLAdminStudentRepository) GetStudentDetail(ctx context.Context, stud
 		TotalSeen     int `gorm:"column:total_seen"`
 		TotalCorrect  int `gorm:"column:total_correct"`
 	}
+
+	if platformOnly {
+		platformIDs := loadPublishedPlatformCourseIDs(ctx, r.db)
+		if len(platformIDs) == 0 {
+			return detail, nil
+		}
+		if err := scopeVocabToCourses(platformIDs)(r.db.WithContext(ctx).Table("user_vocabularies uv")).
+			Select(`COUNT(*) AS total_tracked,
+				COALESCE(SUM(CASE WHEN uv.next_review_date IS NULL OR uv.next_review_date <= CURRENT_TIMESTAMP THEN 1 ELSE 0 END), 0) AS due_count,
+				COALESCE(SUM(CASE WHEN uv.repetition_number >= 3 AND uv.interval_days >= 7 THEN 1 ELSE 0 END), 0) AS mastered_count,
+				COALESCE(SUM(uv.times_seen), 0) AS total_seen,
+				COALESCE(SUM(uv.times_correct), 0) AS total_correct`).
+			Where("uv.user_id = ?", studentID).
+			Scan(&sm2Agg).Error; err != nil {
+			return nil, err
+		}
+		detail.SM2Summary.TotalTracked = sm2Agg.TotalTracked
+		detail.SM2Summary.DueCount = sm2Agg.DueCount
+		detail.SM2Summary.MasteredCount = sm2Agg.MasteredCount
+		detail.SM2Summary.AccuracyPercent = roundedPercent(sm2Agg.TotalCorrect, sm2Agg.TotalSeen)
+
+		var weakTerms []domainRepo.AdminStudentWeakTerm
+		if err := scopeVocabToCourses(platformIDs)(r.db.WithContext(ctx).Table("user_vocabularies uv")).
+			Joins("LEFT JOIN content_bank_items cbi ON cbi.id = uv.content_bank_item_id").
+			Joins("LEFT JOIN vocabulary_items vi ON vi.id = uv.vocabulary_item_id").
+			Select(`COALESCE(NULLIF(uv.content_bank_item_id, ''), NULLIF(uv.vocabulary_item_id, ''), '') AS item_id,
+				CASE WHEN uv.content_bank_item_id IS NOT NULL AND uv.content_bank_item_id <> '' THEN 'content_bank' ELSE 'vocabulary' END AS item_kind,
+				COALESCE(NULLIF(cbi.target_text, ''), NULLIF(vi.english, ''), '') AS term,
+				COALESCE(NULLIF(cbi.prompt_text, ''), NULLIF(vi.spanish, ''), '') AS translation,
+				uv.times_seen,
+				uv.times_correct,
+				uv.ease_factor,
+				uv.interval_days,
+				uv.repetition_number,
+				uv.is_difficult,
+				uv.next_review_date,
+				uv.last_reviewed_at`).
+			Where("uv.user_id = ? AND uv.times_seen > 0 AND (uv.is_difficult = ? OR uv.ease_factor < ?) AND COALESCE(NULLIF(cbi.target_text, ''), NULLIF(vi.english, ''), '') <> ''", studentID, true, 2.3).
+			Order("(uv.times_seen - uv.times_correct) DESC, uv.ease_factor ASC, uv.times_seen DESC").
+			Limit(6).
+			Scan(&weakTerms).Error; err != nil {
+			return nil, err
+		}
+		for i := range weakTerms {
+			weakTerms[i].FailRatePercent = roundedPercent(
+				weakTerms[i].TimesSeen-weakTerms[i].TimesCorrect,
+				weakTerms[i].TimesSeen,
+			)
+		}
+		if weakTerms != nil {
+			detail.SM2Summary.WeakTerms = weakTerms
+		}
+		return detail, nil
+	}
+
 	if err := r.db.WithContext(ctx).
 		Table("user_vocabularies").
 		Select(`COUNT(*) AS total_tracked,
@@ -168,39 +222,6 @@ func (r *MySQLAdminStudentRepository) GetStudentDetail(ctx context.Context, stud
 	detail.SM2Summary.DueCount = sm2Agg.DueCount
 	detail.SM2Summary.MasteredCount = sm2Agg.MasteredCount
 	detail.SM2Summary.AccuracyPercent = roundedPercent(sm2Agg.TotalCorrect, sm2Agg.TotalSeen)
-
-	var weakTerms []domainRepo.AdminStudentWeakTerm
-	if err := r.db.WithContext(ctx).
-		Table("user_vocabularies uv").
-		Joins("LEFT JOIN content_bank_items cbi ON cbi.id = uv.content_bank_item_id").
-		Joins("LEFT JOIN vocabulary_items vi ON vi.id = uv.vocabulary_item_id").
-		Select(`COALESCE(NULLIF(uv.content_bank_item_id, ''), NULLIF(uv.vocabulary_item_id, ''), '') AS item_id,
-			CASE WHEN uv.content_bank_item_id IS NOT NULL AND uv.content_bank_item_id <> '' THEN 'content_bank' ELSE 'vocabulary' END AS item_kind,
-			COALESCE(NULLIF(cbi.target_text, ''), NULLIF(vi.english, ''), '') AS term,
-			COALESCE(NULLIF(cbi.prompt_text, ''), NULLIF(vi.spanish, ''), '') AS translation,
-			uv.times_seen,
-			uv.times_correct,
-			uv.ease_factor,
-			uv.interval_days,
-			uv.repetition_number,
-			uv.is_difficult,
-			uv.next_review_date,
-			uv.last_reviewed_at`).
-		Where("uv.user_id = ? AND uv.times_seen > 0 AND (uv.times_seen > uv.times_correct OR uv.is_difficult = ? OR uv.ease_factor < ?) AND COALESCE(NULLIF(cbi.target_text, ''), NULLIF(vi.english, ''), '') <> ''", studentID, true, 2.3).
-		Order("(uv.times_seen - uv.times_correct) DESC, uv.ease_factor ASC, uv.times_seen DESC").
-		Limit(6).
-		Scan(&weakTerms).Error; err != nil {
-		return nil, err
-	}
-	for i := range weakTerms {
-		weakTerms[i].FailRatePercent = roundedPercent(
-			weakTerms[i].TimesSeen-weakTerms[i].TimesCorrect,
-			weakTerms[i].TimesSeen,
-		)
-	}
-	if weakTerms != nil {
-		detail.SM2Summary.WeakTerms = weakTerms
-	}
 
 	return detail, nil
 }

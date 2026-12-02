@@ -107,6 +107,8 @@ func (r *MySQLDashboardRepository) ListGlobalStudents(ctx context.Context, filte
 			Where("ulp.user_id IN ?", userIDs)
 		if instructorID != "" {
 			progressQuery = progressQuery.Where("c.created_by = ? AND c.owner_type = ?", instructorID, entities.OwnerTypeTeacher)
+		} else {
+			progressQuery = progressQuery.Where("c.status = ? AND c.owner_type = ? AND l.status = ?", entities.ContentStatusPublished, entities.OwnerTypePlatform, entities.ContentStatusPublished)
 		}
 		if err := progressQuery.Order("ulp.updated_at DESC").Scan(&progressRows).Error; err != nil {
 			return nil, err

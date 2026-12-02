@@ -7,6 +7,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/AppexIASoftware/WordtapAPI/internal/application/features/notificationdispatch"
 	"github.com/AppexIASoftware/WordtapAPI/internal/domain/entities"
 	domainRepo "github.com/AppexIASoftware/WordtapAPI/internal/domain/repositories"
 )
@@ -32,7 +33,8 @@ func roundedPercent(num, den int) int {
 	return pct
 }
 
-// ListStudentVocabulary returns a filtered and paginated slice of SM-2 vocabulary tracked for a student.
+// ListStudentVocabulary returns a filtered and paginated slice of SM-2 vocabulary tracked for a student
+// strictly scoped to published platform courses.
 func (r *MySQLAdminDiagnosticsRepository) ListStudentVocabulary(
 	ctx context.Context,
 	studentID string,
@@ -40,16 +42,63 @@ func (r *MySQLAdminDiagnosticsRepository) ListStudentVocabulary(
 	search string,
 	limit, offset int,
 ) ([]domainRepo.AdminStudentVocabularyItem, int64, error) {
+	items, total, _, err := r.ListPlatformStudentVocabulary(ctx, studentID, "", filter, search, limit, offset)
+	return items, total, err
+}
+
+// ListPlatformStudentVocabulary lists student vocabulary scoped strictly to published platform courses
+// and returns course filter options for Admin/Moderator 1-on-1 views.
+func (r *MySQLAdminDiagnosticsRepository) ListPlatformStudentVocabulary(
+	ctx context.Context,
+	studentID, courseID string,
+	filter domainRepo.VocabularyFilterType,
+	search string,
+	limit, offset int,
+) ([]domainRepo.AdminStudentVocabularyItem, int64, []domainRepo.GlobalStumbleCourseOption, error) {
 	var exists int64
 	if err := r.db.WithContext(ctx).Table("users").
 		Where("id = ? AND role = ?", studentID, entities.RoleStudent).
 		Limit(1).Count(&exists).Error; err != nil {
-		return nil, 0, err
+		return nil, 0, nil, err
 	}
 	if exists == 0 {
-		return nil, 0, domainRepo.ErrStudentNotFound
+		return nil, 0, nil, domainRepo.ErrStudentNotFound
 	}
 
+	courses, err := loadPublishedPlatformCourseOptions(ctx, r.db)
+	if err != nil {
+		return nil, 0, nil, err
+	}
+	if len(courses) == 0 {
+		return []domainRepo.AdminStudentVocabularyItem{}, 0, courses, nil
+	}
+
+	allowed := make(map[string]struct{}, len(courses))
+	targetCourseIDs := make([]string, 0, len(courses))
+	for _, c := range courses {
+		allowed[c.ID] = struct{}{}
+		targetCourseIDs = append(targetCourseIDs, c.ID)
+	}
+	if clean := strings.TrimSpace(courseID); clean != "" {
+		if _, ok := allowed[clean]; !ok {
+			return []domainRepo.AdminStudentVocabularyItem{}, 0, courses, nil
+		}
+		targetCourseIDs = []string{clean}
+	}
+
+	items, total, err := queryStudentVocabulary(ctx, r.db, studentID, filter, search, limit, offset, scopeVocabToCourses(targetCourseIDs))
+	return items, total, courses, err
+}
+
+func queryStudentVocabulary(
+	ctx context.Context,
+	db *gorm.DB,
+	studentID string,
+	filter domainRepo.VocabularyFilterType,
+	search string,
+	limit, offset int,
+	scopeFn func(*gorm.DB) *gorm.DB,
+) ([]domainRepo.AdminStudentVocabularyItem, int64, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 25
 	}
@@ -57,17 +106,21 @@ func (r *MySQLAdminDiagnosticsRepository) ListStudentVocabulary(
 		offset = 0
 	}
 
-	base := r.db.WithContext(ctx).
+	base := db.WithContext(ctx).
 		Table("user_vocabularies uv").
 		Joins("LEFT JOIN content_bank_items cbi ON cbi.id = uv.content_bank_item_id").
 		Joins("LEFT JOIN vocabulary_items vi ON vi.id = uv.vocabulary_item_id").
 		Where("uv.user_id = ? AND COALESCE(NULLIF(cbi.target_text, ''), NULLIF(vi.english, ''), '') <> ''", studentID)
 
+	if scopeFn != nil {
+		base = scopeFn(base)
+	}
+
 	switch filter {
 	case domainRepo.VocabularyFilterDue:
 		base = base.Where("uv.next_review_date IS NULL OR uv.next_review_date <= CURRENT_TIMESTAMP")
 	case domainRepo.VocabularyFilterDifficult:
-		base = base.Where("(uv.is_difficult = ? OR uv.ease_factor < ? OR uv.times_seen > uv.times_correct)", true, 2.3)
+		base = base.Where("(uv.is_difficult = ? OR uv.ease_factor < ?)", true, 2.3)
 	case domainRepo.VocabularyFilterMastered:
 		base = base.Where("uv.repetition_number >= 3 AND uv.interval_days >= 7")
 	}
@@ -114,7 +167,7 @@ func (r *MySQLAdminDiagnosticsRepository) ListStudentVocabulary(
 		switch {
 		case items[i].RepetitionNumber >= 3 && items[i].IntervalDays >= 7:
 			items[i].Status = string(domainRepo.VocabularyFilterMastered)
-		case items[i].IsDifficult || items[i].EaseFactor < 2.3 || misses > 0:
+		case items[i].IsDifficult || items[i].EaseFactor < 2.3:
 			items[i].Status = string(domainRepo.VocabularyFilterDifficult)
 		case items[i].NextReviewDate == nil || !items[i].NextReviewDate.After(now):
 			items[i].Status = string(domainRepo.VocabularyFilterDue)
@@ -135,6 +188,23 @@ func (r *MySQLAdminDiagnosticsRepository) GetGlobalDiagnostics(ctx context.Conte
 		criticalThreshold = 40
 	}
 
+	courses, err := loadPublishedPlatformCourseOptions(ctx, r.db)
+	if err != nil {
+		return nil, err
+	}
+	publishedIDs := make([]string, 0, len(courses))
+	for _, c := range courses {
+		publishedIDs = append(publishedIDs, c.ID)
+	}
+	if len(publishedIDs) == 0 {
+		return &domainRepo.AdminGlobalDiagnostics{
+			CriticalThreshold: criticalThreshold,
+			Courses:           courses,
+			CriticalTerms:     []domainRepo.AdminGlobalCriticalTerm{},
+			AtRiskStudents:    []domainRepo.AdminAtRiskStudent{},
+		}, nil
+	}
+
 	var agg struct {
 		StudentsTracked   int `gorm:"column:students_tracked"`
 		TotalVocabRecords int `gorm:"column:total_vocab_records"`
@@ -142,9 +212,11 @@ func (r *MySQLAdminDiagnosticsRepository) GetGlobalDiagnostics(ctx context.Conte
 		TotalSeen         int `gorm:"column:total_seen"`
 		TotalCorrect      int `gorm:"column:total_correct"`
 	}
-	if err := r.db.WithContext(ctx).
-		Table("user_vocabularies uv").
-		Joins("INNER JOIN users u ON u.id = uv.user_id AND u.role = ?", entities.RoleStudent).
+	if err := scopeVocabToCourses(publishedIDs)(
+		r.db.WithContext(ctx).
+			Table("user_vocabularies uv").
+			Joins("INNER JOIN users u ON u.id = uv.user_id AND u.role = ?", entities.RoleStudent),
+	).
 		Select(`COUNT(DISTINCT uv.user_id) AS students_tracked,
 			COUNT(*) AS total_vocab_records,
 			COALESCE(SUM(CASE WHEN uv.next_review_date IS NULL OR uv.next_review_date <= CURRENT_TIMESTAMP THEN 1 ELSE 0 END), 0) AS total_due_reviews,
@@ -154,44 +226,17 @@ func (r *MySQLAdminDiagnosticsRepository) GetGlobalDiagnostics(ctx context.Conte
 		return nil, err
 	}
 
-	var rawTerms []struct {
-		ItemID           string  `gorm:"column:item_id"`
-		ItemKind         string  `gorm:"column:item_kind"`
-		Term             string  `gorm:"column:term"`
-		Translation      string  `gorm:"column:translation"`
-		AffectedStudents int     `gorm:"column:affected_students"`
-		TotalAttempts    int     `gorm:"column:total_attempts"`
-		TotalCorrect     int     `gorm:"column:total_correct"`
-		AvgEaseFactor    float64 `gorm:"column:avg_ease_factor"`
-	}
-	if err := r.db.WithContext(ctx).
-		Table("user_vocabularies uv").
-		Joins("INNER JOIN users u ON u.id = uv.user_id AND u.role = ?", entities.RoleStudent).
-		Joins("LEFT JOIN content_bank_items cbi ON cbi.id = uv.content_bank_item_id").
-		Joins("LEFT JOIN vocabulary_items vi ON vi.id = uv.vocabulary_item_id").
-		Select(`COALESCE(NULLIF(uv.content_bank_item_id, ''), NULLIF(uv.vocabulary_item_id, ''), '') AS item_id,
-			CASE WHEN uv.content_bank_item_id IS NOT NULL AND uv.content_bank_item_id <> '' THEN 'content_bank' ELSE 'vocabulary' END AS item_kind,
-			COALESCE(NULLIF(cbi.target_text, ''), NULLIF(vi.english, ''), '') AS term,
-			COALESCE(NULLIF(cbi.prompt_text, ''), NULLIF(vi.spanish, ''), '') AS translation,
-			COUNT(DISTINCT uv.user_id) AS affected_students,
-			COALESCE(SUM(uv.times_seen), 0) AS total_attempts,
-			COALESCE(SUM(uv.times_correct), 0) AS total_correct,
-			COALESCE(AVG(uv.ease_factor), 2.50) AS avg_ease_factor`).
-		Where("uv.times_seen > 0 AND COALESCE(NULLIF(cbi.target_text, ''), NULLIF(vi.english, ''), '') <> ''").
-		Group("item_id, item_kind, term, translation").
-		Having("SUM(uv.times_seen) > SUM(uv.times_correct)").
-		Order("(SUM(uv.times_seen) - SUM(uv.times_correct)) DESC, COUNT(DISTINCT uv.user_id) DESC").
-		Limit(30).
-		Scan(&rawTerms).Error; err != nil {
+	aggRows, err := queryAggregatedStumbles(ctx, r.db, stumblesAggOpts{
+		CourseIDs:   publishedIDs,
+		MinFailRate: criticalThreshold,
+		Limit:       12,
+	})
+	if err != nil {
 		return nil, err
 	}
 
-	criticalTerms := make([]domainRepo.AdminGlobalCriticalTerm, 0, 12)
-	for _, rt := range rawTerms {
-		failRate := roundedPercent(rt.TotalAttempts-rt.TotalCorrect, rt.TotalAttempts)
-		if failRate < criticalThreshold {
-			continue
-		}
+	criticalTerms := make([]domainRepo.AdminGlobalCriticalTerm, 0, len(aggRows))
+	for _, rt := range aggRows {
 		criticalTerms = append(criticalTerms, domainRepo.AdminGlobalCriticalTerm{
 			ItemID:           rt.ItemID,
 			ItemKind:         rt.ItemKind,
@@ -199,12 +244,11 @@ func (r *MySQLAdminDiagnosticsRepository) GetGlobalDiagnostics(ctx context.Conte
 			Translation:      rt.Translation,
 			AffectedStudents: rt.AffectedStudents,
 			TotalAttempts:    rt.TotalAttempts,
-			FailRatePercent:  failRate,
+			FailRatePercent:  rt.FailRate,
 			AvgEaseFactor:    rt.AvgEaseFactor,
+			CourseID:         rt.CourseID,
+			CourseTitle:      rt.CourseTitle,
 		})
-		if len(criticalTerms) >= 12 {
-			break
-		}
 	}
 
 	var riskRows []struct {
@@ -217,10 +261,12 @@ func (r *MySQLAdminDiagnosticsRepository) GetGlobalDiagnostics(ctx context.Conte
 		TotalCorrect     int        `gorm:"column:total_correct"`
 		LastActivityDate *time.Time `gorm:"column:last_activity_date"`
 	}
-	if err := r.db.WithContext(ctx).
-		Table("users u").
-		Joins("INNER JOIN user_vocabularies uv ON uv.user_id = u.id").
-		Joins("LEFT JOIN user_learning_stats uls ON uls.user_id = u.id").
+	if err := scopeVocabToCourses(publishedIDs)(
+		r.db.WithContext(ctx).
+			Table("users u").
+			Joins("INNER JOIN user_vocabularies uv ON uv.user_id = u.id").
+			Joins("LEFT JOIN user_learning_stats uls ON uls.user_id = u.id"),
+	).
 		Select(`u.id, u.name, u.email, u.learning_level,
 			COALESCE(SUM(CASE WHEN uv.next_review_date IS NULL OR uv.next_review_date <= CURRENT_TIMESTAMP THEN 1 ELSE 0 END), 0) AS due_count,
 			COALESCE(SUM(uv.times_seen), 0) AS total_seen,
@@ -249,6 +295,7 @@ func (r *MySQLAdminDiagnosticsRepository) GetGlobalDiagnostics(ctx context.Conte
 				Email:            rr.Email,
 				LearningLevel:    rr.LearningLevel,
 				DueCount:         rr.DueCount,
+				TotalAttempts:    rr.TotalSeen,
 				AccuracyPercent:  acc,
 				LastActivityDate: rr.LastActivityDate,
 			})
@@ -262,7 +309,218 @@ func (r *MySQLAdminDiagnosticsRepository) GetGlobalDiagnostics(ctx context.Conte
 		AvgAccuracyPercent:  roundedPercent(agg.TotalCorrect, agg.TotalSeen),
 		AtRiskStudentsCount: atRiskTotal,
 		CriticalThreshold:   criticalThreshold,
+		Courses:             courses,
 		CriticalTerms:       criticalTerms,
 		AtRiskStudents:      atRisk,
 	}, nil
+}
+
+// ListGlobalStumbles returns platform-wide SM-2 critical terms filtered by published platform course, level, and threshold.
+func (r *MySQLAdminDiagnosticsRepository) ListGlobalStumbles(
+	ctx context.Context,
+	filter domainRepo.GlobalStumblesFilter,
+) (*domainRepo.GlobalStumblesResult, error) {
+	courses, err := loadPublishedPlatformCourseOptions(ctx, r.db)
+	if err != nil {
+		return nil, err
+	}
+
+	var courseIDs []string
+	publishedSet := make(map[string]struct{}, len(courses))
+	for _, c := range courses {
+		publishedSet[c.ID] = struct{}{}
+		courseIDs = append(courseIDs, c.ID)
+	}
+	if clean := strings.TrimSpace(filter.CourseID); clean != "" {
+		if _, ok := publishedSet[clean]; !ok {
+			return &domainRepo.GlobalStumblesResult{
+				Terms:   []domainRepo.AdminGlobalCriticalTerm{},
+				Courses: courses,
+				TargetCounts: domainRepo.GlobalStumbleTargetCounts{
+					All:        0,
+					Struggling: 0,
+				},
+				Threshold: filter.MinFailRate,
+			}, nil
+		}
+		courseIDs = []string{clean}
+	}
+	if len(courseIDs) == 0 {
+		return &domainRepo.GlobalStumblesResult{
+			Terms:        []domainRepo.AdminGlobalCriticalTerm{},
+			Courses:      courses,
+			TargetCounts: domainRepo.GlobalStumbleTargetCounts{},
+			Threshold:    filter.MinFailRate,
+		}, nil
+	}
+	limit := filter.Limit
+	if limit <= 0 || limit > 50 {
+		limit = 24
+	}
+
+	rows, err := queryAggregatedStumbles(ctx, r.db, stumblesAggOpts{
+		FilterActiveOnly: true,
+		CourseIDs:        courseIDs,
+		Level:            filter.Level,
+		Search:           filter.Search,
+		MinFailRate:      filter.MinFailRate,
+		Limit:            limit,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	terms := make([]domainRepo.AdminGlobalCriticalTerm, 0, len(rows))
+	reinforceInputs := make([]notificationdispatch.ReinforceTermInput, 0, len(rows))
+	for _, rt := range rows {
+		terms = append(terms, domainRepo.AdminGlobalCriticalTerm{
+			ItemID:           rt.ItemID,
+			ItemKind:         rt.ItemKind,
+			Term:             rt.Term,
+			Translation:      rt.Translation,
+			AffectedStudents: rt.AffectedStudents,
+			TotalAttempts:    rt.TotalAttempts,
+			FailRatePercent:  rt.FailRate,
+			AvgEaseFactor:    rt.AvgEaseFactor,
+			CourseID:         rt.CourseID,
+			CourseTitle:      rt.CourseTitle,
+		})
+		reinforceInputs = append(reinforceInputs, notificationdispatch.ReinforceTermInput{
+			ItemID:   rt.ItemID,
+			ItemKind: rt.ItemKind,
+			Term:     rt.Term,
+		})
+	}
+
+	candidates, err := resolveGlobalCandidateStudents(ctx, r.db, filter.CourseID, filter.Level)
+	if err != nil {
+		return nil, err
+	}
+	struggling, err := findStrugglingStudentIDs(ctx, r.db, candidates, courseIDs, reinforceInputs)
+	if err != nil {
+		return nil, err
+	}
+
+	return &domainRepo.GlobalStumblesResult{
+		Terms:   terms,
+		Courses: courses,
+		TargetCounts: domainRepo.GlobalStumbleTargetCounts{
+			All:        len(candidates),
+			Struggling: len(struggling),
+		},
+		Threshold: filter.MinFailRate,
+	}, nil
+}
+
+func loadPublishedPlatformCourseOptions(ctx context.Context, db *gorm.DB) ([]domainRepo.GlobalStumbleCourseOption, error) {
+	var courses []domainRepo.GlobalStumbleCourseOption
+	err := db.WithContext(ctx).
+		Table("courses c").
+		Select("c.id, c.title").
+		Where(
+			"c.status = ? AND c.owner_type = ? AND EXISTS (SELECT 1 FROM lessons l WHERE l.course_id = c.id AND l.status = ?)",
+			entities.ContentStatusPublished,
+			entities.OwnerTypePlatform,
+			entities.ContentStatusPublished,
+		).
+		Order("c.title ASC").
+		Scan(&courses).Error
+	if err != nil {
+		return nil, err
+	}
+	if courses == nil {
+		courses = []domainRepo.GlobalStumbleCourseOption{}
+	}
+	return courses, nil
+}
+
+func loadPublishedPlatformCourseIDs(ctx context.Context, db *gorm.DB) []string {
+	courses, err := loadPublishedPlatformCourseOptions(ctx, db)
+	if err != nil {
+		return nil
+	}
+	ids := make([]string, 0, len(courses))
+	for _, c := range courses {
+		ids = append(ids, c.ID)
+	}
+	return ids
+}
+
+// ResolveGlobalReinforceTargets computes the active student IDs for global Admin/Moderator reinforcement.
+func (r *MySQLAdminDiagnosticsRepository) ResolveGlobalReinforceTargets(
+	ctx context.Context,
+	courseID string,
+	level string,
+	target string,
+	terms []notificationdispatch.ReinforceTermInput,
+) ([]string, error) {
+	var courseScope []string
+	if clean := strings.TrimSpace(courseID); clean != "" {
+		var exists int64
+		if err := r.db.WithContext(ctx).
+			Table("courses c").
+			Where(
+				"c.id = ? AND c.status = ? AND c.owner_type = ? AND EXISTS (SELECT 1 FROM lessons l WHERE l.course_id = c.id AND l.status = ?)",
+				clean,
+				entities.ContentStatusPublished,
+				entities.OwnerTypePlatform,
+				entities.ContentStatusPublished,
+			).
+			Limit(1).
+			Count(&exists).Error; err != nil {
+			return nil, err
+		}
+		if exists == 0 {
+			return []string{}, nil
+		}
+		courseScope = []string{clean}
+	} else {
+		courseScope = loadPublishedPlatformCourseIDs(ctx, r.db)
+	}
+
+	candidates, err := resolveGlobalCandidateStudents(ctx, r.db, courseID, level)
+	if err != nil || len(candidates) == 0 {
+		return candidates, err
+	}
+	if strings.EqualFold(strings.TrimSpace(target), "all") {
+		return candidates, nil
+	}
+	return findStrugglingStudentIDs(ctx, r.db, candidates, courseScope, terms)
+}
+
+func resolveGlobalCandidateStudents(ctx context.Context, db *gorm.DB, courseID, level string) ([]string, error) {
+	q := db.WithContext(ctx).
+		Table("users u").
+		Where("u.role = ? AND u.is_active = ?", entities.RoleStudent, true)
+
+	if lvl := strings.ToLower(strings.TrimSpace(level)); lvl != "" {
+		q = q.Where("LOWER(u.learning_level) LIKE ?", "%"+lvl+"%")
+	}
+	if cid := strings.TrimSpace(courseID); cid != "" {
+		likeCourse := "%" + cid + "%"
+		q = q.Where(`(
+			EXISTS (
+				SELECT 1
+				FROM user_vocabularies uv
+				INNER JOIN lesson_items li ON (
+					(uv.content_bank_item_id IS NOT NULL AND uv.content_bank_item_id <> '' AND li.content_bank_item_id = uv.content_bank_item_id)
+					OR (uv.vocabulary_item_id IS NOT NULL AND uv.vocabulary_item_id <> '' AND li.vocabulary_item_id = uv.vocabulary_item_id)
+				)
+				INNER JOIN lessons l ON l.id = li.lesson_id
+				WHERE uv.user_id = u.id AND l.course_id = ?
+			)
+			OR EXISTS (
+				SELECT 1
+				FROM classroom_enrollments ce
+				INNER JOIN classrooms c ON c.id = ce.classroom_id
+				WHERE ce.student_id = u.id AND (c.course_id = ? OR c.assigned_courses LIKE ?)
+			)
+		)`, cid, cid, likeCourse)
+	}
+
+	var ids []string
+	if err := q.Pluck("u.id", &ids).Error; err != nil {
+		return nil, err
+	}
+	return ids, nil
 }

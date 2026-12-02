@@ -150,7 +150,7 @@ func NewServer(db *gorm.DB) (*Server, error) {
 	updateClassroomHandler := classroomCmd.NewUpdateClassroomHandler(classroomRepo, courseRepo)
 	enrollStudentHandler := classroomCmd.NewEnrollStudentHandler(classroomRepo)
 	listClassroomsHandler := classroomQuery.NewListTeacherClassroomsHandler(classroomRepo)
-	getStumbleListHandler := classroomQuery.NewGetStumbleListHandler(classroomRepo)
+	getStumbleListHandler := classroomQuery.NewGetStumbleListHandler(classroomRepo).WithSettings(settingRepo)
 	listClassroomNotificationsHandler := classroomQuery.NewListClassroomNotificationsHandler(classroomNotifRepo, classroomRepo)
 
 	// Teacher Game Command & Query handlers

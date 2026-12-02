@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/AppexIASoftware/WordtapAPI/internal/domain/entities"
 )
 
 // StudentVocabularyQuery carries normalized pagination and filter inputs for student vocabulary lists.
@@ -76,6 +78,38 @@ type AdminGlobalCriticalTerm struct {
 	TotalAttempts    int     `json:"total_attempts"`
 	FailRatePercent  int     `json:"fail_rate_percent"`
 	AvgEaseFactor    float64 `json:"avg_ease_factor"`
+	CourseID         string  `json:"course_id,omitempty"`
+	CourseTitle      string  `json:"course_title,omitempty"`
+}
+
+// GlobalStumbleCourseOption represents a published course available to filter global stumbles.
+type GlobalStumbleCourseOption struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+}
+
+// GlobalStumbleTargetCounts reports estimated recipients for global reinforcement filters.
+type GlobalStumbleTargetCounts struct {
+	All        int `json:"all"`
+	Struggling int `json:"struggling"`
+}
+
+// GlobalStumblesFilter configures filtering for platform-wide SM-2 stumble terms.
+type GlobalStumblesFilter struct {
+	CourseID    string
+	Level       string
+	Search      string
+	MinFailRate int
+	Limit       int
+}
+
+// GlobalStumblesResult bundles filtered critical terms with course options, policy, and audience estimates.
+type GlobalStumblesResult struct {
+	Terms        []AdminGlobalCriticalTerm   `json:"terms"`
+	Courses      []GlobalStumbleCourseOption `json:"courses"`
+	Policy       *entities.SM2Policy         `json:"policy,omitempty"`
+	TargetCounts GlobalStumbleTargetCounts   `json:"target_counts"`
+	Threshold    int                         `json:"threshold"`
 }
 
 // AdminAtRiskStudent highlights students with accumulated due reviews or low accuracy.
@@ -85,20 +119,22 @@ type AdminAtRiskStudent struct {
 	Email            string     `json:"email"`
 	LearningLevel    string     `json:"learning_level"`
 	DueCount         int        `json:"due_count"`
+	TotalAttempts    int        `json:"total_attempts"`
 	AccuracyPercent  int        `json:"accuracy_percent"`
 	LastActivityDate *time.Time `json:"last_activity_date,omitempty"`
 }
 
-// AdminGlobalDiagnostics aggregates platform-wide SM-2 telemetry for Admin/Moderator views.
+// AdminGlobalDiagnostics aggregates platform-wide SM-2 telemetry, critical terms, and courses for Admin/Moderator views.
 type AdminGlobalDiagnostics struct {
-	StudentsTracked     int                       `json:"students_tracked"`
-	TotalVocabRecords   int                       `json:"total_vocab_records"`
-	TotalDueReviews     int                       `json:"total_due_reviews"`
-	AvgAccuracyPercent  int                       `json:"avg_accuracy_percent"`
-	AtRiskStudentsCount int                       `json:"at_risk_students_count"`
-	CriticalThreshold   int                       `json:"critical_threshold"`
-	CriticalTerms       []AdminGlobalCriticalTerm `json:"critical_terms"`
-	AtRiskStudents      []AdminAtRiskStudent      `json:"at_risk_students"`
+	StudentsTracked     int                         `json:"students_tracked"`
+	TotalVocabRecords   int                         `json:"total_vocab_records"`
+	TotalDueReviews     int                         `json:"total_due_reviews"`
+	AvgAccuracyPercent  int                         `json:"avg_accuracy_percent"`
+	AtRiskStudentsCount int                         `json:"at_risk_students_count"`
+	CriticalThreshold   int                         `json:"critical_threshold"`
+	Courses             []GlobalStumbleCourseOption `json:"courses"`
+	CriticalTerms       []AdminGlobalCriticalTerm   `json:"critical_terms"`
+	AtRiskStudents      []AdminAtRiskStudent        `json:"at_risk_students"`
 }
 
 // AdminDiagnosticsRepository queries student vocabulary detail and global SM-2 diagnostics.
