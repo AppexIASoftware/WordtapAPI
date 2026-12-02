@@ -28,7 +28,6 @@ type AuthRouter struct {
 	userRepo               repositories.UserRepository
 	teacherAppRepo         repositories.TeacherApplicationRepository
 	jwtService             *security.JWTService
-	devLoginEnabled        bool
 	userCache              sync.Map
 }
 
@@ -37,14 +36,12 @@ func NewAuthRouter(
 	userRepo repositories.UserRepository,
 	teacherAppRepo repositories.TeacherApplicationRepository,
 	jwtService *security.JWTService,
-	devLoginEnabled bool,
 ) *AuthRouter {
 	return &AuthRouter{
 		loginWithGoogleHandler: loginWithGoogleHandler,
 		userRepo:               userRepo,
 		teacherAppRepo:         teacherAppRepo,
 		jwtService:             jwtService,
-		devLoginEnabled:        devLoginEnabled,
 	}
 }
 
@@ -64,9 +61,6 @@ func (r *AuthRouter) RegisterRoutes(v1 *echo.Group, authRequired echo.Middleware
 	authGroup.POST("/google", r.LoginWithGoogle)
 	authGroup.POST("/refresh", r.Refresh)
 	authGroup.POST("/logout", r.Logout)
-	if r.devLoginEnabled {
-		authGroup.POST("/dev-login", r.DevLogin)
-	}
 
 	usersGroup := v1.Group("/users")
 	usersGroup.Use(authRequired)
@@ -191,117 +185,5 @@ func (r *AuthRouter) GetMe(c *echo.Context) error {
 		"user":         user,
 		"access_token": accessToken,
 		"expires_in":   expiresIn,
-	})
-}
-
-type DevLoginRequest struct {
-	Role  string `json:"role"`
-	Email string `json:"email"`
-}
-
-// DevLogin maneja POST /api/v1/auth/dev-login para emitir credenciales válidas en entornos de desarrollo/sandbox.
-func (r *AuthRouter) DevLogin(c *echo.Context) error {
-	if !r.devLoginEnabled {
-		return response.Fail(c, http.StatusNotFound, "Recurso no encontrado.")
-	}
-
-	var req DevLoginRequest
-	_ = c.Bind(&req)
-
-	role := strings.ToLower(strings.TrimSpace(req.Role))
-	if role == "" {
-		role = "instructor"
-	}
-
-	email := strings.ToLower(strings.TrimSpace(req.Email))
-	if email == "" {
-		switch role {
-		case "admin":
-			email = "admin@wordtap.app"
-		case "moderator":
-			email = "elena.ramos@wordtap.app"
-		default:
-			role = "instructor"
-			email = "mateo.silva@wordtap.app"
-		}
-	}
-
-	ctx := c.Request().Context()
-	user, err := r.userRepo.FindByEmail(ctx, email)
-	if err != nil && errors.Is(err, gorm.ErrRecordNotFound) {
-		now := time.Now()
-		targetRole := entities.RoleInstructor
-		targetTier := entities.AccessTierCourse
-		switch role {
-		case "admin":
-			targetRole = entities.RoleAdmin
-			targetTier = entities.AccessTierAdmin
-		case "moderator":
-			targetRole = entities.RoleModerator
-			targetTier = entities.AccessTierCourse
-		}
-
-		name := strings.Split(email, "@")[0]
-		user = &entities.User{
-			Email:             email,
-			Name:              name,
-			Role:              targetRole,
-			AccessTier:        targetTier,
-			PreferredLanguage: "es",
-			LearningLevel:     "advanced",
-			Timezone:          "UTC",
-			IsActive:          true,
-			EmailVerifiedAt:   &now,
-		}
-		authAccount := &entities.UserAuthAccount{
-			Provider:          "dev",
-			ProviderAccountID: email,
-		}
-		if err := r.userRepo.CreateWithInitialState(ctx, user, authAccount); err != nil {
-			return response.Error(c, http.StatusInternalServerError, "No se pudo crear el usuario de desarrollo.", err)
-		}
-	} else if err != nil {
-		return response.Error(c, http.StatusInternalServerError, "No se pudo consultar el usuario.", err)
-	}
-
-	if !user.IsActive {
-		reason := "Suspensión administrativa preventiva"
-		if r.teacherAppRepo != nil {
-			if app, err := r.teacherAppRepo.FindByUserID(ctx, user.ID); err == nil && app != nil && app.RejectionReason != nil && *app.RejectionReason != "" {
-				reason = *app.RejectionReason
-			}
-		}
-		return c.JSON(http.StatusForbidden, map[string]any{
-			"error":   "account_suspended",
-			"message": suspendedAccountMessage(user.Role, reason),
-			"reason":  reason,
-		})
-	}
-
-	accessToken, expiresIn, err := r.jwtService.GenerateAccessToken(user)
-	if err != nil {
-		return response.Error(c, http.StatusInternalServerError, "No se pudo iniciar la sesión.", err)
-	}
-
-	refreshToken, refreshHash, expiresAt, err := r.jwtService.GenerateRefreshToken()
-	if err != nil {
-		return response.Error(c, http.StatusInternalServerError, "No se pudo iniciar la sesión.", err)
-	}
-
-	session := &entities.UserSession{
-		UserID:           user.ID,
-		SessionTokenHash: refreshHash,
-		ExpiresAt:        expiresAt,
-	}
-	if err := r.userRepo.CreateSession(ctx, session); err != nil {
-		return response.Error(c, http.StatusInternalServerError, "No se pudo iniciar la sesión.", err)
-	}
-
-	return c.JSON(http.StatusOK, commands.AuthResultDTO{
-		AccessToken:  accessToken,
-		RefreshToken: refreshToken,
-		ExpiresIn:    expiresIn,
-		TokenType:    "Bearer",
-		User:         commands.ToAuthUserDTO(user),
 	})
 }

@@ -87,7 +87,6 @@ func NewServer(db *gorm.DB) (*Server, error) {
 	}
 
 	appEnv := strings.ToLower(strings.TrimSpace(os.Getenv("APP_ENV")))
-	devLoginEnabled := appEnv == "development" || appEnv == "dev" || appEnv == "local" || appEnv == ""
 
 	e := echo.New()
 
@@ -230,7 +229,7 @@ func NewServer(db *gorm.DB) (*Server, error) {
 		lessonCmd.NewCreateLessonGameHandler(lessonRepo, courseRepo, createTeacherGameHandler),
 		updateLessonGameActivityHandler,
 	)
-	authRouter := auth.NewAuthRouter(loginWithGoogleHandler, userRepo, teacherAppRepo, jwtService, devLoginEnabled)
+	authRouter := auth.NewAuthRouter(loginWithGoogleHandler, userRepo, teacherAppRepo, jwtService)
 	courseRouter := course.NewCourseRouter(
 		createCourseHandler,
 		updateCourseHandler,

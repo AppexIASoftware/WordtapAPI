@@ -160,11 +160,11 @@ func (r *fakeUserRepo) ListUserIDs(context.Context, *entities.UserRole, *string)
 	return []string{"user-1"}, nil
 }
 
-func newTestServer(t *testing.T, repo *fakeUserRepo, devLoginEnabled bool) *echo.Echo {
+func newTestServer(t *testing.T, repo *fakeUserRepo, _ bool) *echo.Echo {
 	t.Helper()
 
 	jwtService := security.NewJWTService("test-secret-key-32-bytes-minimum-size!!", time.Minute, time.Hour)
-	router := auth.NewAuthRouter(nil, repo, nil, jwtService, devLoginEnabled)
+	router := auth.NewAuthRouter(nil, repo, nil, jwtService)
 
 	e := echo.New()
 	v1 := e.Group("/api/v1")
@@ -187,7 +187,7 @@ func newTestServerWithLogin(t *testing.T, repo *fakeUserRepo, verifier security.
 
 	jwtService := security.NewJWTService("test-secret-key-32-bytes-minimum-size!!", time.Minute, time.Hour)
 	handler := commands.NewLoginWithGoogleHandler(repo, verifier, jwtService, nil)
-	router := auth.NewAuthRouter(handler, repo, nil, jwtService, false)
+	router := auth.NewAuthRouter(handler, repo, nil, jwtService)
 
 	e := echo.New()
 	v1 := e.Group("/api/v1")
@@ -347,45 +347,12 @@ func TestLogoutRevokesSession(t *testing.T) {
 	}
 }
 
-func TestDevLoginDisabledReturnsNotFound(t *testing.T) {
+func TestDevLoginRouteRemovedReturnsNotFound(t *testing.T) {
 	repo := newFakeUserRepo()
-	e := newTestServer(t, repo, false)
-
-	rec := postJSON(e, "/api/v1/auth/dev-login", `{}`)
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("expected 404, got %d", rec.Code)
-	}
-}
-
-func TestDevLoginEnabledIssuesSession(t *testing.T) {
-	repo := newFakeUserRepo()
-	repo.users["dev-user"] = &entities.User{
-		ID:                "dev-user",
-		Email:             "mateo.silva@wordtap.app",
-		Name:              "Mateo",
-		Role:              entities.RoleInstructor,
-		AccessTier:        entities.AccessTierCourse,
-		PreferredLanguage: "es",
-		LearningLevel:     "advanced",
-		Timezone:          "UTC",
-		IsActive:          true,
-	}
-
 	e := newTestServer(t, repo, true)
+
 	rec := postJSON(e, "/api/v1/auth/dev-login", `{}`)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
-	}
-
-	var result commands.AuthResultDTO
-	if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
-		t.Fatalf("failed to decode response: %v", err)
-	}
-	if result.RefreshToken == "" {
-		t.Fatal("expected a refresh token")
-	}
-	if _, ok := repo.sessions[security.HashToken(result.RefreshToken)]; !ok {
-		t.Fatal("expected the dev session to be persisted")
+	if rec.Code != http.StatusNotFound && rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("expected 404 or 405 for removed dev-login endpoint, got %d", rec.Code)
 	}
 }
