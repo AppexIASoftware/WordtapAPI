@@ -29,7 +29,7 @@ func (r *MySQLClassroomRepository) loadAssignedCourses(ctx context.Context, clas
 		Preload("Lessons", func(db *gorm.DB) *gorm.DB {
 			return db.Where("status = ?", entities.ContentStatusPublished).Order("sort_order ASC, created_at ASC")
 		}).
-		Where("id IN ?", keys).Find(&courses).Error; err != nil {
+		Where("id IN ? AND status = ?", keys, entities.ContentStatusPublished).Find(&courses).Error; err != nil {
 		return err
 	}
 	byID := make(map[string]entities.Course, len(courses))

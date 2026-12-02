@@ -99,8 +99,8 @@ func TestCreateClassroomHandler(t *testing.T) {
 			t.Errorf("formato de código inválido, obtenido '%s'", classroom.Code)
 		}
 
-		if len(repo.createdStumbles) == 0 {
-			t.Error("se esperaba que sembrara items pedagógicos de tropiezo por defecto")
+		if len(repo.createdStumbles) != 0 {
+			t.Errorf("no se esperaban tropiezos ficticios al crear el aula, se recibieron %d", len(repo.createdStumbles))
 		}
 	})
 

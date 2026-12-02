@@ -3,6 +3,7 @@ package vocabulary
 import (
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/labstack/echo/v5"
 
@@ -37,9 +38,22 @@ func (r *SM2Router) ListDue(c *echo.Context) error {
 	userID, _ := c.Get("user_id").(string)
 	limit, _ := strconv.Atoi(c.QueryParam("limit"))
 
+	var itemIDs []string
+	if rawItems := strings.TrimSpace(c.QueryParam("items")); rawItems != "" {
+		for _, part := range strings.Split(rawItems, ",") {
+			if id := strings.TrimSpace(part); id != "" {
+				itemIDs = append(itemIDs, id)
+				if len(itemIDs) >= 50 {
+					break
+				}
+			}
+		}
+	}
+
 	items, err := r.listDueHandler.Handle(c.Request().Context(), vocabQuery.ListDueReviewsQuery{
-		UserID: userID,
-		Limit:  limit,
+		UserID:  userID,
+		Limit:   limit,
+		ItemIDs: itemIDs,
 	})
 	if err != nil {
 		return response.Error(c, http.StatusBadRequest, "No se pudieron cargar los repasos pendientes.", err)

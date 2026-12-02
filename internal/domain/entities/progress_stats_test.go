@@ -12,8 +12,12 @@ func TestApplySM2(t *testing.T) {
 		RepetitionNumber: 0,
 	}
 
-	// 1st review: perfect recall (q=5)
+	// 1st review: perfect recall (q=5) clears manual difficulty flag
+	uv.IsDifficult = true
 	uv.ApplySM2(5)
+	if uv.IsDifficult {
+		t.Fatalf("expected IsDifficult=false after q=5")
+	}
 	if uv.RepetitionNumber != 1 {
 		t.Fatalf("expected repetition 1, got %d", uv.RepetitionNumber)
 	}
@@ -39,8 +43,11 @@ func TestApplySM2(t *testing.T) {
 		t.Fatalf("expected EF 2.60, got %f", uv.EaseFactor)
 	}
 
-	// 3rd review: fail (q=1)
+	// 3rd review: fail (q=1) sets IsDifficult=true
 	uv.ApplySM2(1)
+	if !uv.IsDifficult {
+		t.Fatalf("expected IsDifficult=true after q=1")
+	}
 	if uv.RepetitionNumber != 0 {
 		t.Fatalf("expected repetition reset to 0, got %d", uv.RepetitionNumber)
 	}

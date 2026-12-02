@@ -21,8 +21,12 @@ type CreateClassroomCommand struct {
 	CourseIDs       []string `json:"course_ids"`
 	LessonIDs       []string `json:"lesson_ids"`
 	GameIDs         []string `json:"game_ids"`
-	WeeklyGoalWords int      `json:"weekly_goal_words"`
-	Description     *string  `json:"description"`
+	WeeklyGoalWords        int      `json:"weekly_goal_words"`
+	Description            *string  `json:"description"`
+	AutoReinforceEnabled   *bool    `json:"auto_reinforce_enabled"`
+	AutoReinforceMinFail   *int     `json:"auto_reinforce_min_fail"`
+	AutoReinforceCooldownH *int     `json:"auto_reinforce_cooldown_hours"`
+	AutoReinforceGameKey   *string  `json:"auto_reinforce_game_key"`
 }
 
 type CreateClassroomHandler struct {
@@ -137,67 +141,17 @@ func (h *CreateClassroomHandler) Handle(ctx context.Context, cmd CreateClassroom
 		WeeklyGoalWords: weeklyGoal,
 		IsActive:        true,
 	}
+	applyAutoReinforceSettings(
+		classroom,
+		cmd.AutoReinforceEnabled,
+		cmd.AutoReinforceMinFail,
+		cmd.AutoReinforceCooldownH,
+		cmd.AutoReinforceGameKey,
+	)
 
 	if err := h.classroomRepo.Create(ctx, classroom); err != nil {
 		return nil, err
 	}
 
-	// Seed initial stumble diagnostics for the level
-	stumbles := defaultStumblesForLevel(classroom.ID, levelTag)
-	for i := range stumbles {
-		_ = h.classroomRepo.CreateStumble(ctx, &stumbles[i])
-	}
-
 	return classroom, nil
-}
-
-func defaultStumblesForLevel(classroomID, level string) []entities.StudentStumble {
-	switch level {
-	case "B2", "C1":
-		notes1 := "Confusión fonética recurrente con through en ejercicios rápidos"
-		notes2 := "Dificultad ortográfica avanzada nivel B2"
-		return []entities.StudentStumble{
-			{
-				ClassroomID:   classroomID,
-				Term:          "thought",
-				Translation:   "pensamiento / pasado de think",
-				FailRate:      68,
-				TotalAttempts: 45,
-				GrammarType:   "Pasado irregular",
-				Notes:         &notes1,
-			},
-			{
-				ClassroomID:   classroomID,
-				Term:          "thorough",
-				Translation:   "exhaustivo / minucioso",
-				FailRate:      58,
-				TotalAttempts: 38,
-				GrammarType:   "Adjetivo",
-				Notes:         &notes2,
-			},
-		}
-	default:
-		notes1 := "Confusión de preposiciones y falsos cognados"
-		notes2 := "Confusión con wake up en contrarreloj"
-		return []entities.StudentStumble{
-			{
-				ClassroomID:   classroomID,
-				Term:          "through",
-				Translation:   "a través de / por",
-				FailRate:      62,
-				TotalAttempts: 52,
-				GrammarType:   "Preposición",
-				Notes:         &notes1,
-			},
-			{
-				ClassroomID:   classroomID,
-				Term:          "get up",
-				Translation:   "levantarse",
-				FailRate:      51,
-				TotalAttempts: 40,
-				GrammarType:   "Phrasal Verb",
-				Notes:         &notes2,
-			},
-		}
-	}
 }

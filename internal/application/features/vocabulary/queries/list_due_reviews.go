@@ -11,8 +11,13 @@ import (
 )
 
 type ListDueReviewsQuery struct {
-	UserID string
-	Limit  int
+	UserID  string
+	Limit   int
+	ItemIDs []string
+}
+
+type dueReviewsByIDsProvider interface {
+	ListDueReviewsByIDs(ctx context.Context, userID string, itemIDs []string, limit int) ([]entities.UserVocabulary, error)
 }
 
 type ListDueReviewsHandler struct {
@@ -33,6 +38,11 @@ func (h *ListDueReviewsHandler) Handle(ctx context.Context, q ListDueReviewsQuer
 		limit = 20
 	} else if limit > 100 {
 		limit = 100
+	}
+	if len(q.ItemIDs) > 0 {
+		if provider, ok := h.repo.(dueReviewsByIDsProvider); ok {
+			return provider.ListDueReviewsByIDs(ctx, userID, q.ItemIDs, limit)
+		}
 	}
 	return h.repo.ListDueReviews(ctx, userID, time.Now().UTC(), limit)
 }

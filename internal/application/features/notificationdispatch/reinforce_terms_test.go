@@ -36,4 +36,19 @@ func TestReinforceStudentTermsHandler(t *testing.T) {
 	if len(inboxRepo.items) != 2 || store.calls != 1 {
 		t.Fatalf("expected 2 inbox entries and 1 store call, got inbox=%d store=%d", len(inboxRepo.items), store.calls)
 	}
+	if inboxRepo.items[0].ActionURL == nil || *inboxRepo.items[0].ActionURL != "/daily-review?items=cb-1" {
+		t.Fatalf("expected /daily-review?items=cb-1 action_url, got %v", inboxRepo.items[0].ActionURL)
+	}
+
+	res2, err := h.Handle(context.Background(), ReinforceStudentTermsCommand{
+		StudentIDs: []string{"stu-1"},
+		Terms:      []ReinforceTermInput{{ItemID: "cb-2", Term: "know"}},
+		ActionURL:  "/daily-review?archetype=scramble",
+	})
+	if err != nil || res2.StudentsAffected != 1 {
+		t.Fatalf("unexpected error or count: res=%+v err=%v", res2, err)
+	}
+	if got := inboxRepo.items[2].ActionURL; got == nil || *got != "/daily-review?archetype=scramble&items=cb-2" {
+		t.Fatalf("expected custom archetype + items action_url, got %v", got)
+	}
 }

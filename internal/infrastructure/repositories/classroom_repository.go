@@ -35,7 +35,6 @@ func (r *MySQLClassroomRepository) FindByID(ctx context.Context, id string) (*en
 		Preload("Teacher").
 		Preload("Course").
 		Preload("Enrollments.Student").
-		Preload("Stumbles").
 		First(&classroom, "id = ?", id).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -43,6 +42,11 @@ func (r *MySQLClassroomRepository) FindByID(ctx context.Context, id string) (*en
 		}
 		return nil, err
 	}
+	slice := []entities.Classroom{classroom}
+	if err := r.enrichClassroomsDiagnostics(ctx, slice); err != nil {
+		return nil, err
+	}
+	classroom = slice[0]
 	return &classroom, nil
 }
 
@@ -69,10 +73,12 @@ func (r *MySQLClassroomRepository) FindByTeacher(ctx context.Context, teacherID 
 		Where("teacher_id = ?", teacherID).
 		Preload("Course").
 		Preload("Enrollments.Student").
-		Preload("Stumbles").
 		Order("created_at DESC").
 		Find(&classrooms).Error
 	if err != nil {
+		return nil, err
+	}
+	if err := r.enrichClassroomsDiagnostics(ctx, classrooms); err != nil {
 		return nil, err
 	}
 	return classrooms, nil
@@ -87,15 +93,12 @@ func (r *MySQLClassroomRepository) FindByStudent(ctx context.Context, studentID 
 		Preload("Teacher").
 		Preload("Course").
 		Preload("Enrollments", "student_id = ?", studentID).
-		Preload("Stumbles", func(db *gorm.DB) *gorm.DB {
-			return db.Order("fail_rate DESC").Limit(10)
-		}).
 		Order("classrooms.created_at DESC").
 		Find(&classrooms).Error
 	if err != nil {
 		return nil, err
 	}
-	if err := r.loadAssignedCourses(ctx, classrooms); err != nil {
+	if err := r.enrichClassroomsDiagnostics(ctx, classrooms); err != nil {
 		return nil, err
 	}
 	return classrooms, nil
@@ -161,17 +164,13 @@ func (r *MySQLClassroomRepository) ListEnrollments(ctx context.Context, classroo
 	return enrollments, nil
 }
 
-// ListStumbles retrieves words with a high failure rate in the classroom.
+// ListStumbles retrieves dynamic words with a high failure rate in the classroom.
 func (r *MySQLClassroomRepository) ListStumbles(ctx context.Context, classroomID string) ([]entities.StudentStumble, error) {
-	stumbles := make([]entities.StudentStumble, 0)
-	err := r.db.WithContext(ctx).
-		Where("classroom_id = ?", classroomID).
-		Order("fail_rate DESC").
-		Find(&stumbles).Error
-	if err != nil {
-		return nil, err
+	cls, err := r.FindByID(ctx, classroomID)
+	if err != nil || cls == nil {
+		return []entities.StudentStumble{}, err
 	}
-	return stumbles, nil
+	return r.ListDynamicStumbles(ctx, cls, "", 40)
 }
 
 // CreateStumble inserts a pedagogical stumble record.

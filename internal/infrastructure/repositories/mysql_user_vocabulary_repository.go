@@ -38,7 +38,28 @@ func (r *MySQLUserVocabularyRepository) ListDueReviews(
 		Preload("VocabularyItem").
 		Preload("ContentBankItem").
 		Where("user_id = ? AND (next_review_date IS NULL OR next_review_date <= ?)", userID, asOf.UTC()).
-		Order("next_review_date ASC").
+		Order("is_difficult DESC, next_review_date ASC").
+		Limit(limit).
+		Find(&items).Error
+	return items, err
+}
+
+// ListDueReviewsByIDs retrieves reinforced/requested SM-2 items for a user by item ID.
+func (r *MySQLUserVocabularyRepository) ListDueReviewsByIDs(
+	ctx context.Context,
+	userID string,
+	itemIDs []string,
+	limit int,
+) ([]entities.UserVocabulary, error) {
+	if len(itemIDs) == 0 {
+		return []entities.UserVocabulary{}, nil
+	}
+	var items []entities.UserVocabulary
+	err := r.db.WithContext(ctx).
+		Preload("VocabularyItem").
+		Preload("ContentBankItem").
+		Where("user_id = ? AND (content_bank_item_id IN ? OR vocabulary_item_id IN ?)", userID, itemIDs, itemIDs).
+		Order("is_difficult DESC, next_review_date ASC").
 		Limit(limit).
 		Find(&items).Error
 	return items, err

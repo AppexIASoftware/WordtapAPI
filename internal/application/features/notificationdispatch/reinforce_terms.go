@@ -32,6 +32,7 @@ type ReinforceStudentTermsCommand struct {
 	Terms      []ReinforceTermInput
 	Title      string
 	Message    string
+	ActionURL  string
 }
 
 // ReinforceStudentTermsResult summarizes scheduled terms and delivered notifications.
@@ -107,11 +108,16 @@ func (h *ReinforceStudentTermsHandler) Handle(ctx context.Context, cmd Reinforce
 	if body == "" {
 		body = fmt.Sprintf("Se programaron %d término(s) clave en tu repaso diario.", len(validTerms))
 	}
-	actionURL := "/daily-review"
+	actionURL := strings.TrimSpace(cmd.ActionURL)
+	if !strings.HasPrefix(actionURL, "/") {
+		actionURL = "/daily-review"
+	}
+	actionURL = appendReinforcedItemIDs(actionURL, validTerms)
 
-	for _, uid := range studentIDs {
-		if h.inboxRepo != nil {
-			_ = h.inboxRepo.Create(ctx, &entities.Notification{
+	if h.inboxRepo != nil {
+		notifications := make([]entities.Notification, len(studentIDs))
+		for i, uid := range studentIDs {
+			notifications[i] = entities.Notification{
 				ID:               uuid.NewString(),
 				UserID:           uid,
 				NotificationType: entities.NotificationTypeReminder,
@@ -120,23 +126,30 @@ func (h *ReinforceStudentTermsHandler) Handle(ctx context.Context, cmd Reinforce
 				ActionURL:        &actionURL,
 				SentAt:           &now,
 				CreatedAt:        now,
-			})
+			}
+		}
+		if err := h.inboxRepo.CreateBatch(ctx, notifications); err != nil {
+			return nil, fmt.Errorf("failed to create reinforcement inbox items: %w", err)
 		}
 	}
 
 	devicesNotified := 0
 	if h.pushSender != nil && h.deviceRepo != nil {
-		tokens, err := h.deviceRepo.GetTokensByUsers(ctx, studentIDs)
-		if err == nil && len(tokens) > 0 {
+		tokens := collectUniqueDeviceTokens(ctx, h.deviceRepo, studentIDs)
+		if len(tokens) > 0 {
 			data := map[string]string{
 				"type":       string(entities.NotificationTypeReminder),
 				"action_url": actionURL,
 			}
-			for _, token := range tokens {
-				if sendErr := h.pushSender.Send(ctx, token, title, body, data); sendErr == nil {
-					devicesNotified++
+			jobs := make([]pushDispatchJob, len(tokens))
+			for i, tok := range tokens {
+				jobs[i] = pushDispatchJob{
+					token: tok,
+					title: title,
+					body:  body,
 				}
 			}
+			devicesNotified = runPushJobPool(ctx, h.pushSender, jobs, data)
 		}
 	}
 
@@ -145,6 +158,46 @@ func (h *ReinforceStudentTermsHandler) Handle(ctx context.Context, cmd Reinforce
 		TermsScheduled:   scheduledCount,
 		DevicesNotified:  devicesNotified,
 	}, nil
+}
+
+func collectUniqueDeviceTokens(ctx context.Context, deviceRepo domainRepo.DeviceRepository, userIDs []string) []string {
+	var raw []string
+	if batchRepo, ok := deviceRepo.(tokenMapProvider); ok {
+		if m, err := batchRepo.GetTokensByUsersMap(ctx, userIDs); err == nil {
+			for _, list := range m {
+				raw = append(raw, list...)
+			}
+			return dedupeTrimmed(raw)
+		}
+	}
+	if tokens, err := deviceRepo.GetTokensByUsers(ctx, userIDs); err == nil {
+		raw = tokens
+	}
+	return dedupeTrimmed(raw)
+}
+
+func appendReinforcedItemIDs(baseURL string, terms []ReinforceTermInput) string {
+	if strings.Contains(baseURL, "items=") {
+		return baseURL
+	}
+	rawIDs := make([]string, 0, len(terms))
+	for _, t := range terms {
+		if t.ItemID != "" {
+			rawIDs = append(rawIDs, t.ItemID)
+		}
+	}
+	ids := dedupeTrimmed(rawIDs)
+	if len(ids) == 0 {
+		return baseURL
+	}
+	if len(ids) > 25 {
+		ids = ids[:25]
+	}
+	sep := "?"
+	if strings.Contains(baseURL, "?") {
+		sep = "&"
+	}
+	return baseURL + sep + "items=" + strings.Join(ids, ",")
 }
 
 func dedupeTrimmed(values []string) []string {
@@ -162,4 +215,28 @@ func dedupeTrimmed(values []string) []string {
 		out = append(out, v)
 	}
 	return out
+}
+
+// NormalizeReinforceArchetype maps UI game keys to supported mobile daily-review archetypes.
+func NormalizeReinforceArchetype(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "match", "word_match":
+		return "match"
+	case "speed", "speed_translation":
+		return "speed"
+	case "scramble", "word_scramble":
+		return "scramble"
+	case "listening", "listening_quiz":
+		return "listening"
+	default:
+		return ""
+	}
+}
+
+// BuildDailyReviewActionURL builds the /daily-review deep link with an optional archetype query.
+func BuildDailyReviewActionURL(gameKey string) string {
+	if archetype := NormalizeReinforceArchetype(gameKey); archetype != "" {
+		return "/daily-review?archetype=" + archetype
+	}
+	return "/daily-review"
 }

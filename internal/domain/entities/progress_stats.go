@@ -58,7 +58,7 @@ func (p *UserLessonProgress) CalculateProgress() {
 // UserVocabulary rastrea palabras favoritas, difíciles, conteo de aciertos y parámetros SM-2 del usuario.
 type UserVocabulary struct {
 	ID                string     `gorm:"type:varchar(36);primaryKey" json:"id"`
-	UserID            string     `gorm:"type:varchar(36);not null;index:idx_user_vocab,priority:1" json:"user_id"`
+	UserID            string     `gorm:"type:varchar(36);not null;index:idx_user_vocab,priority:1;index:idx_user_vocab_due,priority:1" json:"user_id"`
 	VocabularyItemID  *string    `gorm:"type:varchar(36);index:idx_user_vocab,priority:2" json:"vocabulary_item_id"`
 	ContentBankItemID *string    `gorm:"type:varchar(36);index" json:"content_bank_item_id"`
 	IsFavorite        bool       `gorm:"default:false;not null" json:"is_favorite"`
@@ -68,7 +68,7 @@ type UserVocabulary struct {
 	EaseFactor        float64    `gorm:"type:decimal(3,2);default:2.50;not null" json:"ease_factor"`
 	IntervalDays      int        `gorm:"default:1;not null" json:"interval_days"`
 	RepetitionNumber  int        `gorm:"default:0;not null" json:"repetition_number"`
-	NextReviewDate    *time.Time `gorm:"index" json:"next_review_date"`
+	NextReviewDate    *time.Time `gorm:"index;index:idx_user_vocab_due,priority:2" json:"next_review_date"`
 	LastReviewedAt    *time.Time `json:"last_reviewed_at"`
 
 	User            *User            `gorm:"foreignKey:UserID;constraint:OnDelete:CASCADE" json:"user,omitempty"`
@@ -118,9 +118,13 @@ func (uv *UserVocabulary) ApplySM2WithPolicy(q int, policy SM2Policy) {
 		}
 		uv.RepetitionNumber++
 		uv.TimesCorrect++
+		if q >= 4 {
+			uv.IsDifficult = false
+		}
 	} else {
 		uv.RepetitionNumber = 0
 		uv.IntervalDays = policy.FirstIntervalDays
+		uv.IsDifficult = true
 	}
 
 	diff := float64(5 - q)

@@ -18,14 +18,27 @@ type GetStumbleListQuery struct {
 	ClassroomID   string
 	RequesterID   string
 	RequesterRole entities.UserRole
+	CourseID      string
+	MinFailRate   *int
+}
+
+type dynamicStumbleProvider interface {
+	ListDynamicStumbles(ctx context.Context, classroom *entities.Classroom, courseID string, minFailRate int) ([]entities.StudentStumble, error)
 }
 
 type GetStumbleListHandler struct {
 	classroomRepo repositories.ClassroomRepository
+	settingRepo   repositories.PlatformSettingRepository
 }
 
 func NewGetStumbleListHandler(classroomRepo repositories.ClassroomRepository) *GetStumbleListHandler {
 	return &GetStumbleListHandler{classroomRepo: classroomRepo}
+}
+
+// WithSettings injects PlatformSettingRepository to inherit Admin's global critical_fail_threshold default.
+func (h *GetStumbleListHandler) WithSettings(repo repositories.PlatformSettingRepository) *GetStumbleListHandler {
+	h.settingRepo = repo
+	return h
 }
 
 func (h *GetStumbleListHandler) Handle(ctx context.Context, query GetStumbleListQuery) ([]entities.StudentStumble, error) {
@@ -46,6 +59,23 @@ func (h *GetStumbleListHandler) Handle(ctx context.Context, query GetStumbleList
 		}
 	}
 
+	minFail := 40
+	if h.settingRepo != nil {
+		if setting, sErr := h.settingRepo.Get(ctx, entities.SettingKeySM2Policy); sErr == nil && setting != nil {
+			policy := entities.ParseSM2PolicyJSON(setting.Value)
+			if policy.CriticalFailThreshold >= 10 && policy.CriticalFailThreshold <= 90 {
+				minFail = policy.CriticalFailThreshold
+			}
+		}
+	}
+	if query.MinFailRate != nil {
+		minFail = *query.MinFailRate
+	}
+
+	if provider, ok := h.classroomRepo.(dynamicStumbleProvider); ok {
+		return provider.ListDynamicStumbles(ctx, cls, query.CourseID, minFail)
+	}
+
 	stumbles, err := h.classroomRepo.ListStumbles(ctx, clsID)
 	if err != nil {
 		return nil, err
@@ -53,7 +83,7 @@ func (h *GetStumbleListHandler) Handle(ctx context.Context, query GetStumbleList
 
 	filtered := make([]entities.StudentStumble, 0, len(stumbles))
 	for _, s := range stumbles {
-		if s.FailRate >= 40 {
+		if minFail <= 0 || s.FailRate >= minFail {
 			filtered = append(filtered, s)
 		}
 	}

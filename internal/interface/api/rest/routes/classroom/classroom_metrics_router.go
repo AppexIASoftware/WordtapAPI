@@ -3,6 +3,7 @@ package classroom
 import (
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/labstack/echo/v5"
@@ -24,10 +25,19 @@ func (r *ClassroomRouter) GetClassroomStumbles(c *echo.Context) error {
 		return response.Fail(c, http.StatusBadRequest, "Falta el identificador del aula.")
 	}
 
+	var minFail *int
+	if raw := strings.TrimSpace(c.QueryParam("min_fail")); raw != "" {
+		if parsed, err := strconv.Atoi(raw); err == nil && parsed >= -1 && parsed <= 100 {
+			minFail = &parsed
+		}
+	}
+
 	stumbles, err := r.getStumbleListHandler.Handle(c.Request().Context(), queries.GetStumbleListQuery{
 		ClassroomID:   classroomID,
 		RequesterID:   userID,
 		RequesterRole: entities.UserRole(strings.ToLower(strings.TrimSpace(roleStr))),
+		CourseID:      strings.TrimSpace(c.QueryParam("course_id")),
+		MinFailRate:   minFail,
 	})
 	if err != nil {
 		if errors.Is(err, queries.ErrClassroomNotFound) {
