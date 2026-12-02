@@ -13,8 +13,9 @@ import (
 )
 
 type SM2Router struct {
-	listDueHandler *vocabQuery.ListDueReviewsHandler
-	recordHandler  *vocabCmd.RecordSM2ReviewHandler
+	listDueHandler  *vocabQuery.ListDueReviewsHandler
+	recordHandler   *vocabCmd.RecordSM2ReviewHandler
+	insightsHandler *vocabQuery.GetReviewInsightsHandler
 }
 
 func NewSM2Router(
@@ -27,10 +28,17 @@ func NewSM2Router(
 	}
 }
 
+// WithInsightsHandler enables GET /api/v1/vocabulary/review-insights on SM2Router.
+func (r *SM2Router) WithInsightsHandler(handler *vocabQuery.GetReviewInsightsHandler) *SM2Router {
+	r.insightsHandler = handler
+	return r
+}
+
 func (r *SM2Router) RegisterRoutes(v1 *echo.Group, authRequired echo.MiddlewareFunc) {
 	group := v1.Group("/vocabulary")
 	group.Use(authRequired)
 	group.GET("/review-due", r.ListDue)
+	group.GET("/review-insights", r.GetInsights)
 	group.POST("/review-answer", r.RecordAnswer)
 }
 
@@ -59,6 +67,30 @@ func (r *SM2Router) ListDue(c *echo.Context) error {
 		return response.Error(c, http.StatusBadRequest, "No se pudieron cargar los repasos pendientes.", err)
 	}
 	return c.JSON(http.StatusOK, map[string]any{"items": items, "count": len(items)})
+}
+
+// GetInsights handles GET /api/v1/vocabulary/review-insights for the authenticated learner.
+func (r *SM2Router) GetInsights(c *echo.Context) error {
+	if r.insightsHandler == nil {
+		return response.Fail(c, http.StatusNotImplemented, "Resumen de repaso no habilitado.")
+	}
+	userID, _ := c.Get("user_id").(string)
+	limit, _ := strconv.Atoi(c.QueryParam("limit"))
+	res, err := r.insightsHandler.Handle(c.Request().Context(), vocabQuery.GetReviewInsightsQuery{
+		UserID:      userID,
+		Filter:      c.QueryParam("filter"),
+		CourseID:    c.QueryParam("course_id"),
+		ClassroomID: c.QueryParam("classroom_id"),
+		Limit:       limit,
+	})
+	if err != nil {
+		return response.Error(c, http.StatusBadRequest, "No se pudo cargar el detalle de repaso.", err)
+	}
+	return c.JSON(http.StatusOK, map[string]any{
+		"summary": res.Summary,
+		"items":   res.Items,
+		"count":   len(res.Items),
+	})
 }
 
 type recordSM2AnswerRequest struct {

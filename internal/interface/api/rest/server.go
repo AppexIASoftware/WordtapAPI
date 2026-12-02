@@ -449,7 +449,9 @@ func NewServer(db *gorm.DB) (*Server, error) {
 	myMemoryClient := translationInfra.NewMyMemoryClient(os.Getenv("MYMEMORY_EMAIL"))
 	vocabulary.NewVocabularyRouter(vocabQuery.NewSearchVocabularyHandler(myMemoryClient)).RegisterRoutes(v1, authRequired, restMiddleware.IPRateLimiter(10, 20))
 	userVocabRepo := infraRepo.NewMySQLUserVocabularyRepository(db).WithSettingRepo(settingRepo)
-	vocabulary.NewSM2Router(vocabQuery.NewListDueReviewsHandler(userVocabRepo), vocabCmd.NewRecordSM2ReviewHandler(userVocabRepo)).RegisterRoutes(v1, authRequired)
+	vocabulary.NewSM2Router(vocabQuery.NewListDueReviewsHandler(userVocabRepo), vocabCmd.NewRecordSM2ReviewHandler(userVocabRepo)).
+		WithInsightsHandler(vocabQuery.NewGetReviewInsightsHandler(userVocabRepo)).
+		RegisterRoutes(v1, authRequired)
 	device.NewDeviceRouter(deviceRepo).RegisterRoutes(v1, authRequired)
 	billingRoute.NewBillingRouter(billingRepo, settingRepo, os.Getenv("STRIPE_WEBHOOK_SECRET"), os.Getenv("MERCADOPAGO_WEBHOOK_SECRET")).
 		WithSimulatedPurchases(simLister, simulationEnabled).

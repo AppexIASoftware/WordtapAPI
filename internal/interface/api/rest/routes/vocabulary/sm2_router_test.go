@@ -14,15 +14,26 @@ import (
 	"github.com/AppexIASoftware/WordtapAPI/internal/application/features/vocabulary/commands"
 	"github.com/AppexIASoftware/WordtapAPI/internal/application/features/vocabulary/queries"
 	"github.com/AppexIASoftware/WordtapAPI/internal/domain/entities"
+	domainRepo "github.com/AppexIASoftware/WordtapAPI/internal/domain/repositories"
 )
 
 type stubUserVocabRepo struct {
-	items       []entities.UserVocabulary
-	lastLimit   int
-	lastUserID  string
-	lastItemID  string
-	lastKind    string
-	lastQuality int
+	items           []entities.UserVocabulary
+	lastLimit       int
+	lastUserID      string
+	lastItemID      string
+	lastKind        string
+	lastQuality     int
+	lastInsightsOpt domainRepo.ReviewInsightsQueryOptions
+	insightsResult  *domainRepo.ReviewInsightsResult
+}
+
+func (s *stubUserVocabRepo) GetReviewInsights(_ context.Context, opts domainRepo.ReviewInsightsQueryOptions) (*domainRepo.ReviewInsightsResult, error) {
+	s.lastInsightsOpt = opts
+	if s.insightsResult != nil {
+		return s.insightsResult, nil
+	}
+	return &domainRepo.ReviewInsightsResult{Items: []domainRepo.ReviewInsightItem{}}, nil
 }
 
 func (s *stubUserVocabRepo) ListDueReviews(_ context.Context, userID string, _ time.Time, limit int) ([]entities.UserVocabulary, error) {
@@ -87,5 +98,51 @@ func TestSM2Router_ListDueAndRecordAnswer(t *testing.T) {
 	}
 	if body.RepetitionNumber != 1 || body.IntervalDays != 1 || repo.lastKind != "content_bank" {
 		t.Fatalf("unexpected SM-2 state: %+v kind=%s", body, repo.lastKind)
+	}
+}
+
+func TestSM2Router_GetInsights(t *testing.T) {
+	repo := &stubUserVocabRepo{
+		insightsResult: &domainRepo.ReviewInsightsResult{
+			Summary: domainRepo.ReviewInsightsSummary{DueCount: 2, DifficultCount: 1, MasteredCount: 4, TotalTracked: 7, AccuracyPct: 82},
+			Items: []domainRepo.ReviewInsightItem{
+				{ItemID: "cb-1", ItemKind: "content_bank", Term: "run out", Translation: "quedarse sin", MasteryState: "reinforce", IsDifficult: true},
+			},
+		},
+	}
+	router := NewSM2Router(queries.NewListDueReviewsHandler(repo), commands.NewRecordSM2ReviewHandler(repo)).
+		WithInsightsHandler(queries.NewGetReviewInsightsHandler(repo))
+
+	e := echo.New()
+	v1 := e.Group("/api/v1")
+	router.RegisterRoutes(v1, func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c *echo.Context) error {
+			c.Set("user_id", "u-1")
+			return next(c)
+		}
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/vocabulary/review-insights?filter=difficult&course_id=c-1&classroom_id=cls-1&limit=999", nil)
+	rec := httptest.NewRecorder()
+	e.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if repo.lastInsightsOpt.Filter != domainRepo.ReviewFilterDifficult ||
+		repo.lastInsightsOpt.CourseID != "c-1" ||
+		repo.lastInsightsOpt.ClassroomID != "cls-1" ||
+		repo.lastInsightsOpt.Limit != 100 {
+		t.Fatalf("unexpected normalized options: %+v", repo.lastInsightsOpt)
+	}
+	var payload struct {
+		Summary domainRepo.ReviewInsightsSummary `json:"summary"`
+		Items   []domainRepo.ReviewInsightItem `json:"items"`
+		Count   int                              `json:"count"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("invalid json: %v", err)
+	}
+	if payload.Count != 1 || payload.Summary.DifficultCount != 1 || payload.Items[0].Term != "run out" {
+		t.Fatalf("unexpected payload: %+v", payload)
 	}
 }
