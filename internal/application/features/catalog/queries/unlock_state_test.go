@@ -125,3 +125,77 @@ func TestLevelLabelsRoundTrip(t *testing.T) {
 		t.Fatal("legacy 'beginner' alias must keep a rank")
 	}
 }
+
+func TestApplyCourseChainLocksNextCourseUntilPreviousCompleted(t *testing.T) {
+	c1 := courseFixture("c-1", "A1",
+		lessonFixture("l1", "Lección 1", entities.AccessTierFree),
+		lessonFixture("l2", "Lección 2", entities.AccessTierFree),
+	)
+	c1.Title = "Comunícate en tus Primeros Viajes"
+	c1.AccessTier = entities.AccessTierFree
+
+	c2 := courseFixture("c-2", "A1", lessonFixture("l3", "Lección 3", entities.AccessTierFree))
+	c2.Title = "prueba curso"
+	c2.AccessTier = entities.AccessTierFree
+
+	c3 := courseFixture("c-3", "A1", lessonFixture("l4", "Lección 4", entities.AccessTierFree))
+	c3.Title = "Sabores y Conversaciones"
+	c3.AccessTier = entities.AccessTierFree
+
+	// Only 1/2 lessons completed in c1: c2 and c3 must be locked.
+	state := &CatalogUnlockStateDTO{
+		Courses: make(map[string]LockStateDTO),
+		Lessons: make(map[string]LockStateDTO),
+	}
+	applyCourseChain([]entities.Course{c1, c2, c3}, map[string]struct{}{"l1": {}}, state)
+
+	if _, locked := state.Courses["c-1"]; locked {
+		t.Fatal("first free course must stay unlocked")
+	}
+	if lock, locked := state.Courses["c-2"]; !locked || lock.Requires != c1.Title {
+		t.Fatalf("c-2 lock = %+v, want requires %q", lock, c1.Title)
+	}
+	if lock, locked := state.Courses["c-3"]; !locked || lock.Requires != c2.Title {
+		t.Fatalf("c-3 lock = %+v, want requires %q", lock, c2.Title)
+	}
+
+	// Complete c1 (l1 + l2): c2 opens, c3 stays locked until c2 is completed.
+	stateUnlocked := &CatalogUnlockStateDTO{
+		Courses: make(map[string]LockStateDTO),
+		Lessons: make(map[string]LockStateDTO),
+	}
+	applyCourseChain([]entities.Course{c1, c2, c3}, map[string]struct{}{"l1": {}, "l2": {}}, stateUnlocked)
+	if _, locked := stateUnlocked.Courses["c-2"]; locked {
+		t.Fatal("c-2 should unlock once c-1 is 100% completed")
+	}
+	if _, locked := stateUnlocked.Courses["c-3"]; !locked {
+		t.Fatal("c-3 should stay locked while c-2 is uncompleted")
+	}
+}
+
+func TestApplyCourseChainIgnoresEmptyOrNonFreeCourses(t *testing.T) {
+	c1 := courseFixture("c-1", "A1", lessonFixture("l1", "Uno", entities.AccessTierFree))
+	c1.Title = "Curso 1"
+	c1.AccessTier = entities.AccessTierFree
+
+	emptyCourse := courseFixture("c-empty", "A1")
+	emptyCourse.Title = "Vacío"
+	emptyCourse.AccessTier = entities.AccessTierFree
+
+	premium := courseFixture("c-pro", "A1", lessonFixture("l-pro", "Pro", entities.AccessTierSubscription))
+	premium.Title = "Premium"
+	premium.AccessTier = entities.AccessTierSubscription
+
+	c2 := courseFixture("c-2", "A1", lessonFixture("l2", "Dos", entities.AccessTierFree))
+	c2.Title = "Curso 2"
+	c2.AccessTier = entities.AccessTierFree
+
+	state := &CatalogUnlockStateDTO{
+		Courses: make(map[string]LockStateDTO),
+		Lessons: make(map[string]LockStateDTO),
+	}
+	applyCourseChain([]entities.Course{c1, emptyCourse, premium, c2}, map[string]struct{}{"l1": {}}, state)
+	if _, locked := state.Courses["c-2"]; locked {
+		t.Fatal("empty or subscription courses must not block the following free course")
+	}
+}

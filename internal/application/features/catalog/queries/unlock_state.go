@@ -148,6 +148,8 @@ func (h *GetCatalogUnlockStateHandler) Handle(
 		Games:        make(map[string]LockStateDTO),
 	}
 
+	applyCourseChain(courses, completed, state)
+
 	for _, course := range courses {
 		rank, ok := entities.LevelRank(course.Level)
 		if !ok {
@@ -155,15 +157,13 @@ func (h *GetCatalogUnlockStateHandler) Handle(
 		}
 
 		if blocker, blocked := blockingLevel(rank, byRank); blocked {
-			requires := entities.LevelLabel(blocker)
-			state.Courses[course.ID] = LockStateDTO{Reason: LockReasonProgression, Requires: requires}
-			for _, lesson := range course.Lessons {
-				state.Lessons[lesson.ID] = LockStateDTO{Reason: LockReasonProgression, Requires: requires}
-			}
+			lockCourseAndLessons(state, course, entities.LevelLabel(blocker))
 			continue
 		}
 
-		applyLessonChain(course.Lessons, completed, state.Lessons)
+		if _, courseLocked := state.Courses[course.ID]; !courseLocked {
+			applyLessonChain(course.Lessons, completed, state.Lessons)
+		}
 	}
 
 	gamesCompleted := 0
@@ -185,6 +185,58 @@ func (h *GetCatalogUnlockStateHandler) Handle(
 	}
 
 	return state, nil
+}
+
+func lockCourseAndLessons(state *CatalogUnlockStateDTO, course entities.Course, requires string) {
+	state.Courses[course.ID] = LockStateDTO{
+		Reason:   LockReasonProgression,
+		Requires: requires,
+	}
+	for _, lesson := range course.Lessons {
+		state.Lessons[lesson.ID] = LockStateDTO{
+			Reason:   LockReasonProgression,
+			Requires: requires,
+		}
+	}
+}
+
+// applyCourseChain locks each free course until the preceding free course in catalog order
+// has all of its free lessons completed. Empty or non-free courses never block the chain.
+func applyCourseChain(
+	courses []entities.Course,
+	completed map[string]struct{},
+	state *CatalogUnlockStateDTO,
+) {
+	var prevTitle string
+	prevIncomplete := false
+
+	for _, course := range courses {
+		if course.AccessTier != entities.AccessTierFree {
+			continue
+		}
+		freeTotal, freeDone := countFreeLessons(course.Lessons, completed)
+		if freeTotal == 0 {
+			continue
+		}
+		if prevIncomplete {
+			lockCourseAndLessons(state, course, prevTitle)
+		}
+		prevTitle = course.Title
+		prevIncomplete = freeDone < freeTotal
+	}
+}
+
+func countFreeLessons(lessons []entities.Lesson, completed map[string]struct{}) (total int, done int) {
+	for _, lesson := range lessons {
+		if lesson.AccessTier != entities.AccessTierFree {
+			continue
+		}
+		total++
+		if _, ok := completed[lesson.ID]; ok {
+			done++
+		}
+	}
+	return total, done
 }
 
 // applyLessonChain locks every free lesson that follows an uncompleted free
