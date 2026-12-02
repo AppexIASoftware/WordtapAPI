@@ -21,8 +21,12 @@ type UpdateClassroomCommand struct {
 	CourseIDs       []string `json:"course_ids"`
 	LessonIDs       []string `json:"lesson_ids"`
 	GameIDs         []string `json:"game_ids"`
-	WeeklyGoalWords int      `json:"weekly_goal_words"`
-	Description     *string  `json:"description"`
+	WeeklyGoalWords        int      `json:"weekly_goal_words"`
+	Description            *string  `json:"description"`
+	AutoReinforceEnabled   *bool    `json:"auto_reinforce_enabled"`
+	AutoReinforceMinFail   *int     `json:"auto_reinforce_min_fail"`
+	AutoReinforceCooldownH *int     `json:"auto_reinforce_cooldown_hours"`
+	AutoReinforceGameKey   *string  `json:"auto_reinforce_game_key"`
 }
 
 // UpdateClassroomHandler processes classroom updates with ownership validation.
@@ -137,6 +141,13 @@ func (h *UpdateClassroomHandler) Handle(ctx context.Context, cmd UpdateClassroom
 	if cmd.WeeklyGoalWords > 0 {
 		classroom.WeeklyGoalWords = cmd.WeeklyGoalWords
 	}
+	applyAutoReinforceSettings(
+		classroom,
+		cmd.AutoReinforceEnabled,
+		cmd.AutoReinforceMinFail,
+		cmd.AutoReinforceCooldownH,
+		cmd.AutoReinforceGameKey,
+	)
 	classroom.UpdatedAt = time.Now()
 
 	if err := h.classroomRepo.Update(ctx, classroom); err != nil {
@@ -144,4 +155,26 @@ func (h *UpdateClassroomHandler) Handle(ctx context.Context, cmd UpdateClassroom
 	}
 
 	return classroom, nil
+}
+
+func applyAutoReinforceSettings(
+	classroom *entities.Classroom,
+	enabled *bool,
+	minFail *int,
+	cooldownH *int,
+	gameKey *string,
+) {
+	if enabled != nil {
+		classroom.AutoReinforceEnabled = *enabled
+	}
+	if minFail != nil {
+		classroom.AutoReinforceMinFail = *minFail
+	}
+	if cooldownH != nil {
+		classroom.AutoReinforceCooldownH = *cooldownH
+	}
+	if gameKey != nil {
+		classroom.AutoReinforceGameKey = strings.ToLower(strings.TrimSpace(*gameKey))
+	}
+	classroom.NormalizeAutoReinforce()
 }

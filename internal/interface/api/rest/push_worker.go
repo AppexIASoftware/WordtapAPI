@@ -44,4 +44,16 @@ func StartScheduledPushWorker(ctx context.Context, db *gorm.DB) {
 		pushSender,
 	)
 	go sm2Worker.Start(ctx, 15*time.Minute)
+
+	reinforceHandler := notificationdispatch.NewReinforceStudentTermsHandler(
+		infraRepo.NewMySQLReinforceStore(db),
+		inboxRepo,
+		deviceRepo,
+		pushSender,
+	)
+	classroomAutoWorker := notificationdispatch.NewClassroomAutoReinforceWorker(
+		infraRepo.NewMySQLClassroomAutoReinforceStore(db),
+		reinforceHandler,
+	)
+	go classroomAutoWorker.Start(ctx, 15*time.Minute)
 }

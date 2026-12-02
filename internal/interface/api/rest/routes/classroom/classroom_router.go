@@ -60,15 +60,19 @@ func (r *ClassroomRouter) CreateClassroom(c *echo.Context) error {
 	}
 
 	cmd := commands.CreateClassroomCommand{
-		TeacherID:       userID,
-		Name:            req.Name,
-		Level:           req.Level,
-		CourseID:        req.CourseID,
-		CourseIDs:       req.CourseIDs,
-		LessonIDs:       req.LessonIDs,
-		GameIDs:         req.GameIDs,
-		WeeklyGoalWords: req.WeeklyGoalWords,
-		Description:     req.Description,
+		TeacherID:              userID,
+		Name:                   req.Name,
+		Level:                  req.Level,
+		CourseID:               req.CourseID,
+		CourseIDs:              req.CourseIDs,
+		LessonIDs:              req.LessonIDs,
+		GameIDs:                req.GameIDs,
+		WeeklyGoalWords:        req.WeeklyGoalWords,
+		Description:            req.Description,
+		AutoReinforceEnabled:   req.AutoReinforceEnabled,
+		AutoReinforceMinFail:   req.AutoReinforceMinFail,
+		AutoReinforceCooldownH: req.AutoReinforceCooldownH,
+		AutoReinforceGameKey:   req.AutoReinforceGameKey,
 	}
 
 	classroom, err := r.createClassroomHandler.Handle(c.Request().Context(), cmd)
@@ -99,16 +103,20 @@ func (r *ClassroomRouter) UpdateClassroom(c *echo.Context) error {
 	}
 
 	cmd := commands.UpdateClassroomCommand{
-		ClassroomID:     classroomID,
-		TeacherID:       userID,
-		Name:            req.Name,
-		Level:           req.Level,
-		CourseID:        req.CourseID,
-		CourseIDs:       req.CourseIDs,
-		LessonIDs:       req.LessonIDs,
-		GameIDs:         req.GameIDs,
-		WeeklyGoalWords: req.WeeklyGoalWords,
-		Description:     req.Description,
+		ClassroomID:            classroomID,
+		TeacherID:              userID,
+		Name:                   req.Name,
+		Level:                  req.Level,
+		CourseID:               req.CourseID,
+		CourseIDs:              req.CourseIDs,
+		LessonIDs:              req.LessonIDs,
+		GameIDs:                req.GameIDs,
+		WeeklyGoalWords:        req.WeeklyGoalWords,
+		Description:            req.Description,
+		AutoReinforceEnabled:   req.AutoReinforceEnabled,
+		AutoReinforceMinFail:   req.AutoReinforceMinFail,
+		AutoReinforceCooldownH: req.AutoReinforceCooldownH,
+		AutoReinforceGameKey:   req.AutoReinforceGameKey,
 	}
 
 	classroom, err := r.updateClassroomHandler.Handle(c.Request().Context(), cmd)

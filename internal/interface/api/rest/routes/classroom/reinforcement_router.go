@@ -1,6 +1,7 @@
 package classroom
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"strings"
@@ -8,9 +9,14 @@ import (
 	"github.com/labstack/echo/v5"
 
 	"github.com/AppexIASoftware/WordtapAPI/internal/application/features/notificationdispatch"
+	"github.com/AppexIASoftware/WordtapAPI/internal/domain/entities"
 	domainRepo "github.com/AppexIASoftware/WordtapAPI/internal/domain/repositories"
 	"github.com/AppexIASoftware/WordtapAPI/internal/interface/api/rest/response"
 )
+
+type classroomStruggleTargeter interface {
+	FindStrugglingStudentIDs(ctx context.Context, classroom *entities.Classroom, studentIDs []string, terms []notificationdispatch.ReinforceTermInput) ([]string, error)
+}
 
 // ReinforcementRouter exposes teacher classroom SM-2 reinforcement dispatch endpoints.
 type ReinforcementRouter struct {
@@ -38,6 +44,7 @@ func (r *ReinforcementRouter) RegisterRoutes(v1 *echo.Group, authRequired, canBr
 
 type reinforceClassroomRequest struct {
 	Terms   []notificationdispatch.ReinforceTermInput `json:"terms"`
+	Target  string                                    `json:"target"`
 	GameKey string                                    `json:"game_key"`
 	Title   string                                    `json:"title"`
 	Message string                                    `json:"message"`
@@ -79,6 +86,19 @@ func (r *ReinforcementRouter) ReinforceClassroom(c *echo.Context) error {
 		return response.Fail(c, http.StatusBadRequest, "El aula no tiene estudiantes inscritos todavía.")
 	}
 
+	if strings.EqualFold(strings.TrimSpace(req.Target), "struggling") {
+		if finder, ok := r.classroomRepo.(classroomStruggleTargeter); ok {
+			filtered, filterErr := finder.FindStrugglingStudentIDs(c.Request().Context(), cls, studentIDs, req.Terms)
+			if filterErr != nil {
+				return response.Error(c, http.StatusInternalServerError, "No se pudieron filtrar los alumnos con fallos pendientes.", filterErr)
+			}
+			studentIDs = filtered
+			if len(studentIDs) == 0 {
+				return response.Fail(c, http.StatusBadRequest, "Ningún estudiante presenta fallos pendientes o baja precisión en los términos seleccionados.")
+			}
+		}
+	}
+
 	title := strings.TrimSpace(req.Title)
 	if title == "" {
 		title = fmt.Sprintf("Refuerzo Express — %s", cls.Name)
@@ -88,11 +108,14 @@ func (r *ReinforcementRouter) ReinforceClassroom(c *echo.Context) error {
 		message = fmt.Sprintf("Tu docente programó %d término(s) clave para repasar hoy.", len(req.Terms))
 	}
 
+	actionURL := notificationdispatch.BuildDailyReviewActionURL(req.GameKey)
+
 	res, err := r.reinforceHandler.Handle(c.Request().Context(), notificationdispatch.ReinforceStudentTermsCommand{
 		StudentIDs: studentIDs,
 		Terms:      req.Terms,
 		Title:      title,
 		Message:    message,
+		ActionURL:  actionURL,
 	})
 	if err != nil {
 		return response.Fail(c, http.StatusBadRequest, err.Error())

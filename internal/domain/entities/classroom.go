@@ -18,11 +18,16 @@ type Classroom struct {
 	Description     *string   `gorm:"type:text" json:"description,omitempty"`
 	AssignedCourses *string   `gorm:"type:text" json:"assigned_courses,omitempty"`     // JSON o lista separada por comas de IDs de cursos
 	AssignedLessons *string   `gorm:"type:longtext" json:"assigned_lessons,omitempty"` // NULL denotes legacy classrooms without an explicit selection.
-	ActiveGames     *string   `gorm:"type:text" json:"active_games,omitempty"`         // JSON o lista de modos de minijuegos habilitados
-	WeeklyGoalWords int       `gorm:"default:50;not null" json:"weekly_goal_words"`
-	IsActive        bool      `gorm:"default:true;not null" json:"is_active"`
-	CreatedAt       time.Time `json:"created_at"`
-	UpdatedAt       time.Time `json:"updated_at"`
+	ActiveGames            *string    `gorm:"type:text" json:"active_games,omitempty"`         // JSON o lista de modos de minijuegos habilitados
+	WeeklyGoalWords        int        `gorm:"default:50;not null" json:"weekly_goal_words"`
+	AutoReinforceEnabled   bool       `gorm:"default:false;not null" json:"auto_reinforce_enabled"`
+	AutoReinforceMinFail   int        `gorm:"default:40;not null" json:"auto_reinforce_min_fail"`
+	AutoReinforceCooldownH int        `gorm:"default:48;not null" json:"auto_reinforce_cooldown_hours"`
+	AutoReinforceGameKey   string     `gorm:"type:varchar(32);default:'match';not null" json:"auto_reinforce_game_key"`
+	AutoReinforceLastRunAt *time.Time `json:"auto_reinforce_last_run_at,omitempty"`
+	IsActive               bool       `gorm:"default:true;not null" json:"is_active"`
+	CreatedAt              time.Time  `json:"created_at"`
+	UpdatedAt              time.Time  `json:"updated_at"`
 
 	// Relaciones
 	Teacher         *User                 `gorm:"foreignKey:TeacherID" json:"teacher,omitempty"`
@@ -36,7 +41,23 @@ func (c *Classroom) BeforeCreate(tx *gorm.DB) error {
 	if c.ID == "" {
 		c.ID = uuid.NewString()
 	}
+	c.NormalizeAutoReinforce()
 	return nil
+}
+
+// NormalizeAutoReinforce clamps per-classroom automatic reinforcement settings to safe bounds.
+func (c *Classroom) NormalizeAutoReinforce() {
+	if c.AutoReinforceMinFail < 20 || c.AutoReinforceMinFail > 80 {
+		c.AutoReinforceMinFail = 40
+	}
+	if c.AutoReinforceCooldownH < 24 || c.AutoReinforceCooldownH > 168 {
+		c.AutoReinforceCooldownH = 48
+	}
+	switch c.AutoReinforceGameKey {
+	case "match", "speed", "scramble", "listening":
+	default:
+		c.AutoReinforceGameKey = "match"
+	}
 }
 
 // ClassroomEnrollment registra la vinculación de un estudiante a un aula privada mediante código.
@@ -79,6 +100,13 @@ type StudentStumble struct {
 	UpdatedAt     time.Time `json:"updated_at"`
 
 	Classroom *Classroom `gorm:"foreignKey:ClassroomID" json:"classroom,omitempty"`
+
+	// Campos transitorios calculados dinámicamente desde user_vocabularies.
+	ItemID           string `gorm:"-" json:"item_id,omitempty"`
+	ItemKind         string `gorm:"-" json:"item_kind,omitempty"`
+	AffectedStudents int    `gorm:"-" json:"affected_students,omitempty"`
+	CourseID         string `gorm:"-" json:"course_id,omitempty"`
+	CourseTitle      string `gorm:"-" json:"course_title,omitempty"`
 }
 
 func (s *StudentStumble) BeforeCreate(tx *gorm.DB) error {

@@ -3,6 +3,7 @@ package classroom
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/AppexIASoftware/WordtapAPI/internal/domain/entities"
 )
@@ -61,6 +62,7 @@ func formatClassroomDTO(classroom *entities.Classroom) map[string]any {
 		"assignedLessons": classroomLessonIDs(classroom),
 		"activeGames":     splitCSV(classroom.ActiveGames),
 		"weeklyGoalWords": classroom.WeeklyGoalWords,
+		"autoReinforce":   formatAutoReinforceDTO(classroom),
 		"level":           classroom.Level,
 		"created":         classroom.CreatedAt.Format("02/01/2006"),
 		"studentsCount":   len(classroom.Enrollments),
@@ -132,7 +134,7 @@ func formatEnrolledStudents(classroom *entities.Classroom) ([]map[string]any, in
 			"words":       enr.WordsMastered,
 			"accuracy":    fmt.Sprintf("%d%%", enr.AccuracyPct),
 			"enrolledAt":  enr.EnrolledAt.Format("02 Jan 2006"),
-			"lastActive":  "Hoy",
+			"lastActive":  formatLastActive(enr.LastActiveAt),
 			"payStatus":   payStatus,
 			"payLabel":    payLabel,
 			"renewDate":   "Renueva próx. mes",
@@ -140,6 +142,22 @@ func formatEnrolledStudents(classroom *entities.Classroom) ([]map[string]any, in
 	}
 
 	return students, subCount, freeCount
+}
+
+func formatLastActive(ts *time.Time) string {
+	if ts == nil {
+		return "Sin actividad"
+	}
+	now := time.Now().UTC().Truncate(24 * time.Hour)
+	day := ts.UTC().Truncate(24 * time.Hour)
+	switch {
+	case day.Equal(now):
+		return "Hoy"
+	case day.Equal(now.AddDate(0, 0, -1)):
+		return "Ayer"
+	default:
+		return ts.Format("02 Jan 2006")
+	}
 }
 
 func formatStumbles(classroom *entities.Classroom) []map[string]any {
@@ -150,9 +168,15 @@ func formatStumbles(classroom *entities.Classroom) []map[string]any {
 			desc = *st.Notes
 		}
 		stumbles = append(stumbles, map[string]any{
-			"term":     st.Term,
-			"failRate": fmt.Sprintf("%d%%", st.FailRate),
-			"desc":     desc,
+			"itemId":           st.ItemID,
+			"itemKind":         st.ItemKind,
+			"term":             st.Term,
+			"failRate":         fmt.Sprintf("%d%%", st.FailRate),
+			"desc":             desc,
+			"affectedStudents": st.AffectedStudents,
+			"totalAttempts":    st.TotalAttempts,
+			"courseId":         st.CourseID,
+			"courseTitle":      st.CourseTitle,
 		})
 	}
 	return stumbles
@@ -167,16 +191,30 @@ func formatClassroomListDTO(classroom *entities.Classroom) map[string]any {
 		weeklyGoal = 50
 	}
 
+	courseTitle := classroomCourseTitle(classroom, "Curso General")
+	courses := make([]map[string]any, 0, len(classroom.ResolvedCourses))
+	for i, c := range classroom.ResolvedCourses {
+		courses = append(courses, map[string]any{
+			"id":    c.ID,
+			"title": c.Title,
+		})
+		if i == 0 && (classroom.Course == nil || classroom.Course.Title == "") {
+			courseTitle = c.Title
+		}
+	}
+
 	return map[string]any{
 		"id":              classroom.ID,
 		"name":            classroom.Name,
 		"code":            classroom.Code,
 		"courseId":        classroomCourseID(classroom),
-		"courseTitle":     classroomCourseTitle(classroom, "Curso General"),
+		"courseTitle":     courseTitle,
+		"courses":         courses,
 		"assignedCourses": classroomCourseIDs(classroom),
 		"assignedLessons": classroomLessonIDs(classroom),
 		"activeGames":     splitCSV(classroom.ActiveGames),
 		"weeklyGoalWords": weeklyGoal,
+		"autoReinforce":   formatAutoReinforceDTO(classroom),
 		"level":           classroom.Level,
 		"created":         classroom.CreatedAt.Format("02/01/2006"),
 		"studentsCount":   len(classroom.Enrollments),
@@ -188,5 +226,27 @@ func formatClassroomListDTO(classroom *entities.Classroom) map[string]any {
 		},
 		"stumble":  formatStumbles(classroom),
 		"students": students,
+	}
+}
+
+func formatAutoReinforceDTO(classroom *entities.Classroom) map[string]any {
+	minFail := classroom.AutoReinforceMinFail
+	if minFail < 20 || minFail > 80 {
+		minFail = 40
+	}
+	cooldown := classroom.AutoReinforceCooldownH
+	if cooldown < 24 || cooldown > 168 {
+		cooldown = 48
+	}
+	gameKey := classroom.AutoReinforceGameKey
+	if gameKey == "" {
+		gameKey = "match"
+	}
+	return map[string]any{
+		"enabled":       classroom.AutoReinforceEnabled,
+		"minFail":       minFail,
+		"cooldownHours": cooldown,
+		"gameKey":       gameKey,
+		"lastRunAt":     classroom.AutoReinforceLastRunAt,
 	}
 }
