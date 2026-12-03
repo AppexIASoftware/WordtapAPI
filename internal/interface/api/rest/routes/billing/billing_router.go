@@ -29,6 +29,10 @@ type BillingStore interface {
 	CreateSubscriptionOrder(ctx context.Context, userID, provider string, priceCents int, idempotencyKey string) (*entities.Order, error)
 	ListStudentEntitlements(ctx context.Context, userID string) (*infraRepo.StudentEntitlementSummary, error)
 	ProcessPaymentWebhook(ctx context.Context, params infraRepo.WebhookEventParams) (*infraRepo.WebhookProcessResult, error)
+	HasUsedTrial(ctx context.Context, userID string) (bool, error)
+	AttachOrderCheckoutID(ctx context.Context, orderID, checkoutID string) error
+	ActivatePayPalSubscription(ctx context.Context, params infraRepo.PayPalActivateParams) error
+	SyncPayPalSubscriptionWebhook(ctx context.Context, params infraRepo.PayPalWebhookSyncParams) (*infraRepo.WebhookProcessResult, error)
 }
 
 type SimulatedCourseLister interface {
@@ -43,6 +47,7 @@ type BillingRouter struct {
 	stripeSecret string
 	mpSecret     string
 	mpFetcher    MercadoPagoPaymentFetcher
+	paypalClient PayPalClient
 	nowFn        func() time.Time
 }
 
@@ -67,6 +72,11 @@ func (r *BillingRouter) WithMercadoPagoFetcher(fetcher MercadoPagoPaymentFetcher
 	return r
 }
 
+func (r *BillingRouter) WithPayPalClient(client PayPalClient) *BillingRouter {
+	r.paypalClient = client
+	return r
+}
+
 func (r *BillingRouter) RegisterRoutes(
 	v1 *echo.Group,
 	authMiddleware echo.MiddlewareFunc,
@@ -76,8 +86,10 @@ func (r *BillingRouter) RegisterRoutes(
 	group := v1.Group("/billing")
 	group.Use(authMiddleware)
 	group.GET("/entitlements/me", r.GetMyEntitlements)
+	group.GET("/subscription/offer", r.GetSubscriptionOffer)
 	group.POST("/checkout/course/:courseId", r.CreateCourseCheckout, studentOnly)
 	group.POST("/checkout/subscription", r.CreateSubscriptionCheckout, studentOnly)
+	group.POST("/paypal/confirm", r.ConfirmPayPalSubscription, studentOnly)
 
 	wh := v1.Group("/webhooks/payments")
 	if webhookLimiter != nil {
@@ -117,6 +129,9 @@ func (r *BillingRouter) CreateSubscriptionCheckout(c *echo.Context) error {
 	if !ok {
 		return response.Fail(c, http.StatusBadRequest, "Pasarela de pago no soportada.")
 	}
+	if provider == "paypal" {
+		return r.createPayPalSubscriptionCheckout(c, userID)
+	}
 	priceCents := resolveSubscriptionPriceCents(c.Request().Context(), r.settingRepo)
 	order, err := r.store.CreateSubscriptionOrder(c.Request().Context(), userID, provider, priceCents, c.Request().Header.Get("Idempotency-Key"))
 	if err != nil {
@@ -152,12 +167,15 @@ func (r *BillingRouter) GetMyEntitlements(c *echo.Context) error {
 
 func (r *BillingRouter) HandleWebhook(c *echo.Context) error {
 	provider := strings.ToLower(strings.TrimSpace(c.Param("provider")))
-	if provider != "stripe" && provider != "mercadopago" {
+	if provider != "stripe" && provider != "mercadopago" && provider != "paypal" {
 		return response.Fail(c, http.StatusBadRequest, "Proveedor de pago no soportado.")
 	}
 	body, err := io.ReadAll(io.LimitReader(c.Request().Body, maxWebhookBodyBytes))
 	if err != nil || len(body) == 0 {
 		return response.Fail(c, http.StatusBadRequest, "Cuerpo de webhook inválido.")
+	}
+	if provider == "paypal" {
+		return r.handlePayPalWebhook(c, body)
 	}
 
 	params, ignored, parseErr := r.verifyAndParseWebhook(c, provider, body)
@@ -316,7 +334,7 @@ func parseCheckoutProvider(c *echo.Context) (string, bool) {
 	if p == "" {
 		return "mercadopago", true
 	}
-	if p != "mercadopago" && p != "stripe" {
+	if p != "mercadopago" && p != "stripe" && p != "paypal" {
 		return "", false
 	}
 	return p, true

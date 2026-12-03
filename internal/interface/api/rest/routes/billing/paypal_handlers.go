@@ -1,0 +1,258 @@
+package billing
+
+import (
+	"encoding/json"
+	"errors"
+	"math"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/labstack/echo/v5"
+
+	"github.com/AppexIASoftware/WordtapAPI/internal/domain/entities"
+	infraRepo "github.com/AppexIASoftware/WordtapAPI/internal/infrastructure/repositories"
+	"github.com/AppexIASoftware/WordtapAPI/internal/interface/api/rest/response"
+)
+
+type confirmPayPalRequest struct {
+	SubscriptionID string `json:"subscription_id"`
+}
+
+func effectiveTrialDays(plans PlansConfigDTO) int {
+	if plans.TrialDays > 0 {
+		return plans.TrialDays
+	}
+	return 7
+}
+
+func (r *BillingRouter) GetSubscriptionOffer(c *echo.Context) error {
+	userID, _ := c.Get("user_id").(string)
+	if strings.TrimSpace(userID) == "" {
+		return response.Fail(c, http.StatusUnauthorized, "Sesión no válida.")
+	}
+	plans, _ := loadMonetizationConfigs(c.Request().Context(), r.settingRepo, false)
+	usedTrial, err := r.store.HasUsedTrial(c.Request().Context(), userID)
+	if err != nil {
+		return response.Error(c, http.StatusInternalServerError, "No se pudo consultar la oferta de suscripción.", err)
+	}
+	return c.JSON(http.StatusOK, map[string]any{
+		"sub_price_pen":     plans.SubPrice,
+		"sub_price_usd":     plans.SubPriceUsd,
+		"exchange_rate_pen": plans.ExchangeRatePen,
+		"currency":          entities.CurrencyUSD,
+		"display_currency":  entities.CurrencyPEN,
+		"trial_days":        effectiveTrialDays(plans),
+		"trial_eligible":    !usedTrial,
+		"paypal_enabled":    r.paypalClient != nil && r.paypalClient.IsConfigured(),
+	})
+}
+
+func (r *BillingRouter) requirePayPalContext(c *echo.Context) (string, error) {
+	userID, _ := c.Get("user_id").(string)
+	if strings.TrimSpace(userID) == "" {
+		return "", response.Fail(c, http.StatusUnauthorized, "Sesión no válida.")
+	}
+	if r.paypalClient == nil || !r.paypalClient.IsConfigured() {
+		return "", response.Fail(c, http.StatusServiceUnavailable, "PayPal no está configurado en el servidor.")
+	}
+	return userID, nil
+}
+
+func (r *BillingRouter) createPayPalSubscriptionCheckout(c *echo.Context, userID string) error {
+	if r.paypalClient == nil || !r.paypalClient.IsConfigured() {
+		return response.Fail(c, http.StatusServiceUnavailable, "PayPal no está configurado en el servidor.")
+	}
+	ctx := c.Request().Context()
+	plans, _ := loadMonetizationConfigs(ctx, r.settingRepo, false)
+	usdCents := int(math.Round(plans.SubPriceUsd * 100))
+	if usdCents < 100 {
+		usdCents = 100
+	}
+	usedTrial, err := r.store.HasUsedTrial(ctx, userID)
+	if err != nil {
+		return response.Error(c, http.StatusInternalServerError, "No se pudo verificar el estado de prueba gratuita.", err)
+	}
+	trialDays := 0
+	if !usedTrial {
+		trialDays = effectiveTrialDays(plans)
+	}
+	order, err := r.store.CreateSubscriptionOrder(ctx, userID, "paypal", usdCents, c.Request().Header.Get("Idempotency-Key"))
+	if err != nil {
+		return writeOrderError(c, err)
+	}
+	created, err := r.paypalClient.CreateSubscription(ctx, PayPalCreateSubscriptionInput{
+		OrderID:         order.ID,
+		RegularUSDCents: usdCents,
+		TrialDays:       trialDays,
+		ReturnURL:       "wordtap://payment/success",
+		CancelURL:       "wordtap://payment/cancel",
+	})
+	if err != nil {
+		return response.Error(c, http.StatusBadGateway, "No se pudo iniciar la suscripción en PayPal.", err)
+	}
+	if err := r.store.AttachOrderCheckoutID(ctx, order.ID, created.SubscriptionID); err != nil {
+		return response.Error(c, http.StatusInternalServerError, "No se pudo vincular la orden de PayPal.", err)
+	}
+	out := orderResponse(order)
+	out["subscription_id"] = created.SubscriptionID
+	out["approval_url"] = created.ApprovalURL
+	out["display_amount_pen"] = plans.SubPrice
+	out["exchange_rate_pen"] = plans.ExchangeRatePen
+	out["trial_days"] = trialDays
+	out["trial_applied"] = trialDays > 0
+	return c.JSON(http.StatusCreated, out)
+}
+
+func (r *BillingRouter) ConfirmPayPalSubscription(c *echo.Context) error {
+	userID, err := r.requirePayPalContext(c)
+	if err != nil || userID == "" {
+		return err
+	}
+	var req confirmPayPalRequest
+	if err := c.Bind(&req); err != nil || strings.TrimSpace(req.SubscriptionID) == "" {
+		return response.Fail(c, http.StatusBadRequest, "Identificador de suscripción PayPal requerido.")
+	}
+	subID := strings.TrimSpace(req.SubscriptionID)
+	ctx := c.Request().Context()
+	details, err := r.paypalClient.GetSubscription(ctx, subID)
+	if err != nil {
+		return response.Error(c, http.StatusBadGateway, "No se pudo verificar la suscripción con PayPal.", err)
+	}
+	switch details.Status {
+	case "ACTIVE", "APPROVED":
+	case "APPROVAL_PENDING":
+		return response.Fail(c, http.StatusConflict, "La suscripción aún está pendiente de aprobación en PayPal.")
+	default:
+		return response.Fail(c, http.StatusBadRequest, "La suscripción en PayPal no está activa.")
+	}
+
+	usedTrial, err := r.store.HasUsedTrial(ctx, userID)
+	if err != nil {
+		return response.Error(c, http.StatusInternalServerError, "No se pudo verificar el estado de prueba gratuita.", err)
+	}
+	plans, _ := loadMonetizationConfigs(ctx, r.settingRepo, false)
+	subStatus := "active"
+	trialDays := 0
+	if !usedTrial && plans.TrialDays > 0 {
+		subStatus = "trialing"
+		trialDays = plans.TrialDays
+	}
+	err = r.store.ActivatePayPalSubscription(ctx, infraRepo.PayPalActivateParams{
+		UserID:         userID,
+		OrderID:        details.CustomID,
+		SubscriptionID: subID,
+		Status:         subStatus,
+		TrialDays:      trialDays,
+		PeriodEnd:      details.NextBillingTime,
+	})
+	if err != nil {
+		return writeOrderError(c, err)
+	}
+	return c.JSON(http.StatusOK, map[string]any{
+		"confirmed":       true,
+		"subscription_id": subID,
+		"status":          subStatus,
+	})
+}
+
+func (r *BillingRouter) handlePayPalWebhook(c *echo.Context, body []byte) error {
+	if r.paypalClient == nil || !r.paypalClient.IsConfigured() {
+		return response.Fail(c, http.StatusServiceUnavailable, "Webhook PayPal no configurado en el servidor.")
+	}
+	headers := PayPalWebhookHeaders{
+		AuthAlgo:        c.Request().Header.Get("PAYPAL-AUTH-ALGO"),
+		CertURL:         c.Request().Header.Get("PAYPAL-CERT-URL"),
+		TransmissionID:  c.Request().Header.Get("PAYPAL-TRANSMISSION-ID"),
+		TransmissionSig: c.Request().Header.Get("PAYPAL-TRANSMISSION-SIG"),
+		TransmissionTS:  c.Request().Header.Get("PAYPAL-TRANSMISSION-TIME"),
+	}
+	verified, vErr := r.paypalClient.VerifyWebhookSignature(c.Request().Context(), headers, body)
+	if vErr != nil {
+		if errors.Is(vErr, ErrWebhookSecretMissing) {
+			return response.Fail(c, http.StatusServiceUnavailable, "Webhook no configurado en el servidor.")
+		}
+		if errors.Is(vErr, ErrWebhookSignatureInvalid) {
+			return response.Fail(c, http.StatusUnauthorized, "Firma de webhook PayPal inválida.")
+		}
+		return response.Error(c, http.StatusBadGateway, "Error verificando webhook PayPal.", vErr)
+	}
+	if !verified {
+		return response.Fail(c, http.StatusUnauthorized, "Firma de webhook PayPal inválida.")
+	}
+
+	var evt struct {
+		ID        string `json:"id"`
+		EventType string `json:"event_type"`
+		Resource  struct {
+			ID                 string `json:"id"`
+			CustomID           string `json:"custom_id"`
+			BillingAgreementID string `json:"billing_agreement_id"`
+			BillingInfo        struct {
+				NextBillingTime string `json:"next_billing_time"`
+			} `json:"billing_info"`
+		} `json:"resource"`
+	}
+	if err := json.Unmarshal(body, &evt); err != nil || strings.TrimSpace(evt.ID) == "" {
+		return response.Fail(c, http.StatusBadRequest, "Evento PayPal inválido.")
+	}
+
+	syncParams, known := buildPayPalWebhookParams(
+		evt.ID,
+		evt.EventType,
+		evt.Resource.ID,
+		evt.Resource.CustomID,
+		evt.Resource.BillingAgreementID,
+		evt.Resource.BillingInfo.NextBillingTime,
+		string(body),
+	)
+	if !known {
+		return c.JSON(http.StatusOK, map[string]any{"received": true, "ignored": true})
+	}
+	res, err := r.store.SyncPayPalSubscriptionWebhook(c.Request().Context(), syncParams)
+	if err != nil {
+		if errors.Is(err, infraRepo.ErrOrderNotFound) {
+			return response.Fail(c, http.StatusNotFound, "Orden de pago no encontrada.")
+		}
+		return response.Error(c, http.StatusInternalServerError, "Error procesando webhook PayPal.", err)
+	}
+	return c.JSON(http.StatusOK, map[string]any{
+		"received":          true,
+		"already_processed": res.AlreadyProcessed,
+		"order_id":          res.OrderID,
+		"status":            res.Status,
+	})
+}
+
+func buildPayPalWebhookParams(eventID, eventType, resourceID, customID, agreementID, nextBillingTime, raw string) (infraRepo.PayPalWebhookSyncParams, bool) {
+	out := infraRepo.PayPalWebhookSyncParams{
+		ProviderEventID: strings.TrimSpace(eventID),
+		EventType:       strings.TrimSpace(eventType),
+		OrderID:         strings.TrimSpace(customID),
+		SubscriptionID:  strings.TrimSpace(firstNonEmpty(agreementID, resourceID)),
+		PaymentID:       strings.TrimSpace(resourceID),
+		RawPayload:      raw,
+	}
+	if ts := strings.TrimSpace(nextBillingTime); ts != "" {
+		if parsed, err := time.Parse(time.RFC3339, ts); err == nil {
+			utc := parsed.UTC()
+			out.PeriodEnd = &utc
+		}
+	}
+	switch strings.ToUpper(strings.TrimSpace(eventType)) {
+	case "BILLING.SUBSCRIPTION.ACTIVATED", "BILLING.SUBSCRIPTION.RE-ACTIVATED", "PAYMENT.SALE.COMPLETED":
+		out.Status = entities.PaymentStatusApproved
+		out.SubStatus = "active"
+		return out, true
+	case "BILLING.SUBSCRIPTION.CANCELLED", "BILLING.SUBSCRIPTION.EXPIRED", "BILLING.SUBSCRIPTION.SUSPENDED":
+		out.Status = entities.PaymentStatusCancelled
+		out.SubStatus = "cancelled"
+		return out, true
+	case "BILLING.SUBSCRIPTION.PAYMENT.FAILED":
+		out.Status = entities.PaymentStatusFailed
+		out.SubStatus = "suspended"
+		return out, true
+	default:
+		return out, false
+	}
+}

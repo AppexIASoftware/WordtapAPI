@@ -23,12 +23,18 @@ import (
 )
 
 type stubBillingStore struct {
-	lastWebhook infraRepo.WebhookEventParams
-	courses     []infraRepo.AdminMonetizationCourseRow
-	lastTeacher string
-	simIDs      []string
-	order       *entities.Order
-	orderErr    error
+	lastWebhook   infraRepo.WebhookEventParams
+	lastPayPalWh  infraRepo.PayPalWebhookSyncParams
+	lastActivate  infraRepo.PayPalActivateParams
+	courses       []infraRepo.AdminMonetizationCourseRow
+	payments      *infraRepo.AdminBillingPaymentsSummary
+	lastTeacher   string
+	simIDs        []string
+	order         *entities.Order
+	orderErr      error
+	usedTrial     bool
+	attachedOrder string
+	attachedSub   string
 }
 
 func (s *stubBillingStore) CreateCourseOrder(_ context.Context, userID, courseID, provider, _ string) (*entities.Order, error) {
@@ -42,7 +48,11 @@ func (s *stubBillingStore) CreateCourseOrder(_ context.Context, userID, courseID
 }
 
 func (s *stubBillingStore) CreateSubscriptionOrder(_ context.Context, userID, provider string, priceCents int, _ string) (*entities.Order, error) {
-	return &entities.Order{ID: "ord-sub", UserID: userID, ProductID: "prod-sub", Provider: provider, AmountCents: priceCents, Currency: entities.CurrencyPEN, Status: entities.PaymentStatusPending}, nil
+	curr := entities.CurrencyPEN
+	if provider == "paypal" {
+		curr = entities.CurrencyUSD
+	}
+	return &entities.Order{ID: "ord-sub", UserID: userID, ProductID: "prod-sub", Provider: provider, AmountCents: priceCents, Currency: curr, Status: entities.PaymentStatusPending}, nil
 }
 
 func (s *stubBillingStore) ListStudentEntitlements(_ context.Context, _ string) (*infraRepo.StudentEntitlementSummary, error) {
@@ -61,6 +71,34 @@ func (s *stubBillingStore) ListMonetizationOverviewCourses(_ context.Context, in
 
 func (s *stubBillingStore) ListPurchasedCourseIDs(_ context.Context, _ string) ([]string, error) {
 	return s.simIDs, nil
+}
+
+func (s *stubBillingStore) HasUsedTrial(_ context.Context, _ string) (bool, error) {
+	return s.usedTrial, nil
+}
+
+func (s *stubBillingStore) AttachOrderCheckoutID(_ context.Context, orderID, checkoutID string) error {
+	s.attachedOrder = orderID
+	s.attachedSub = checkoutID
+	return nil
+}
+
+func (s *stubBillingStore) ActivatePayPalSubscription(_ context.Context, params infraRepo.PayPalActivateParams) error {
+	s.lastActivate = params
+	return nil
+}
+
+func (s *stubBillingStore) SyncPayPalSubscriptionWebhook(_ context.Context, params infraRepo.PayPalWebhookSyncParams) (*infraRepo.WebhookProcessResult, error) {
+	s.lastPayPalWh = params
+	return &infraRepo.WebhookProcessResult{OrderID: params.OrderID, Status: params.Status}, nil
+}
+
+func (s *stubBillingStore) ListAdminBillingPayments(_ context.Context, instructorID string, _ int) (*infraRepo.AdminBillingPaymentsSummary, error) {
+	s.lastTeacher = instructorID
+	if s.payments != nil {
+		return s.payments, nil
+	}
+	return &infraRepo.AdminBillingPaymentsSummary{Payments: []infraRepo.AdminBillingPaymentRow{}}, nil
 }
 
 type stubSettings struct{ items []entities.PlatformSetting }
@@ -98,7 +136,45 @@ func (f *stubMPFetcher) FetchPayment(_ context.Context, _ string) (*billing.Merc
 	return f.payment, f.err
 }
 
+type stubPayPalClient struct {
+	configured bool
+	lastInput  billing.PayPalCreateSubscriptionInput
+	created    *billing.PayPalCreatedSubscription
+	details    *billing.PayPalSubscriptionDetails
+	sigOK      bool
+	sigErr     error
+}
+
+func (p *stubPayPalClient) IsConfigured() bool { return p.configured }
+
+func (p *stubPayPalClient) CreateSubscription(_ context.Context, input billing.PayPalCreateSubscriptionInput) (*billing.PayPalCreatedSubscription, error) {
+	p.lastInput = input
+	if p.created != nil {
+		return p.created, nil
+	}
+	return &billing.PayPalCreatedSubscription{
+		SubscriptionID: "I-PP-123",
+		ApprovalURL:    "https://www.sandbox.paypal.com/webapps/billing/subscriptions?ba_token=BA-123",
+		PlanID:         "P-PLAN-1",
+	}, nil
+}
+
+func (p *stubPayPalClient) GetSubscription(_ context.Context, _ string) (*billing.PayPalSubscriptionDetails, error) {
+	if p.details != nil {
+		return p.details, nil
+	}
+	return &billing.PayPalSubscriptionDetails{ID: "I-PP-123", Status: "ACTIVE", CustomID: "ord-sub"}, nil
+}
+
+func (p *stubPayPalClient) VerifyWebhookSignature(_ context.Context, _ billing.PayPalWebhookHeaders, _ []byte) (bool, error) {
+	return p.sigOK, p.sigErr
+}
+
 func setupBillingTestEcho(store *stubBillingStore, settings *stubSettings, stripeSec, mpSec string, mpFetcher billing.MercadoPagoPaymentFetcher) *echo.Echo {
+	return setupBillingTestEchoWithPayPal(store, settings, stripeSec, mpSec, mpFetcher, nil)
+}
+
+func setupBillingTestEchoWithPayPal(store *stubBillingStore, settings *stubSettings, stripeSec, mpSec string, mpFetcher billing.MercadoPagoPaymentFetcher, pp billing.PayPalClient) *echo.Echo {
 	e := echo.New()
 	v1 := e.Group("/api/v1")
 	auth := func(next echo.HandlerFunc) echo.HandlerFunc {
@@ -118,7 +194,8 @@ func setupBillingTestEcho(store *stubBillingStore, settings *stubSettings, strip
 	}
 	br := billing.NewBillingRouter(store, settings, stripeSec, mpSec).
 		WithSimulatedPurchases(store, true).
-		WithMercadoPagoFetcher(mpFetcher)
+		WithMercadoPagoFetcher(mpFetcher).
+		WithPayPalClient(pp)
 	br.RegisterRoutes(v1, auth, restMiddleware.RequireRole(entities.RoleStudent), nil)
 	mr := billing.NewMonetizationAdminRouter(store, settings)
 	mr.RegisterRoutes(v1, auth, restMiddleware.RequireRole(entities.RoleInstructor, entities.RoleAdmin))
@@ -285,5 +362,102 @@ func TestMonetizationAdminRouter_OverviewAndRBAC(t *testing.T) {
 	e.ServeHTTP(recAdm, reqAdm)
 	if recAdm.Code != http.StatusOK || store.lastTeacher != "" {
 		t.Fatalf("expected unscoped admin overview, code=%d teacher=%q", recAdm.Code, store.lastTeacher)
+	}
+}
+
+func TestPayPalSubscriptionFlowAndAdminPayments(t *testing.T) {
+	store := &stubBillingStore{
+		payments: &infraRepo.AdminBillingPaymentsSummary{
+			ActiveSubscriptions:   2,
+			TrialingSubscriptions: 1,
+			TotalApprovedUsdCents: 1598,
+			Payments: []infraRepo.AdminBillingPaymentRow{
+				{ID: "ord-1", UserID: "usr-1", UserName: "Ana", Provider: "paypal", AmountCents: 799, Currency: "USD", Status: "approved"},
+			},
+		},
+	}
+	settings := &stubSettings{items: []entities.PlatformSetting{
+		{Key: "monetization_plans_config", Value: `{"subPrice":29.9,"subPriceUsd":7.99,"exchangeRatePen":3.74,"trialDays":10,"currency":"PEN"}`},
+	}}
+	pp := &stubPayPalClient{configured: true, sigOK: true}
+	e := setupBillingTestEchoWithPayPal(store, settings, "", "", nil, pp)
+
+	// 1. Dynamic offer returns PEN + USD + Trial eligibility
+	recOffer := httptest.NewRecorder()
+	e.ServeHTTP(recOffer, httptest.NewRequest(http.MethodGet, "/api/v1/billing/subscription/offer", nil))
+	if recOffer.Code != http.StatusOK {
+		t.Fatalf("expected 200 offer, got %d: %s", recOffer.Code, recOffer.Body.String())
+	}
+	var offer map[string]any
+	_ = json.Unmarshal(recOffer.Body.Bytes(), &offer)
+	if offer["sub_price_pen"] != float64(29.9) || offer["sub_price_usd"] != float64(7.99) || offer["trial_days"] != float64(10) || offer["trial_eligible"] != true || offer["paypal_enabled"] != true {
+		t.Fatalf("unexpected offer payload: %+v", offer)
+	}
+
+	// 2. PayPal subscription checkout creates USD order + applies 10-day trial
+	reqChk := httptest.NewRequest(http.MethodPost, "/api/v1/billing/checkout/subscription", bytes.NewBufferString(`{"provider":"paypal"}`))
+	reqChk.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	recChk := httptest.NewRecorder()
+	e.ServeHTTP(recChk, reqChk)
+	if recChk.Code != http.StatusCreated {
+		t.Fatalf("expected 201 paypal checkout, got %d: %s", recChk.Code, recChk.Body.String())
+	}
+	var chk map[string]any
+	_ = json.Unmarshal(recChk.Body.Bytes(), &chk)
+	if chk["currency"] != "USD" || chk["amount_cents"] != float64(799) || chk["trial_applied"] != true || chk["approval_url"] == "" {
+		t.Fatalf("unexpected paypal checkout response: %+v", chk)
+	}
+	if store.attachedSub != "I-PP-123" || pp.lastInput.RegularUSDCents != 799 || pp.lastInput.TrialDays != 10 {
+		t.Fatalf("expected attached subscription I-PP-123 with 799 USD cents and 10 trial days, got sub=%q input=%+v", store.attachedSub, pp.lastInput)
+	}
+
+	// 3. Returning user who already used trial does not get trial again
+	store.usedTrial = true
+	reqChkNoTrial := httptest.NewRequest(http.MethodPost, "/api/v1/billing/checkout/subscription", bytes.NewBufferString(`{"provider":"paypal"}`))
+	reqChkNoTrial.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	recNoTrial := httptest.NewRecorder()
+	e.ServeHTTP(recNoTrial, reqChkNoTrial)
+	if recNoTrial.Code != http.StatusCreated || pp.lastInput.TrialDays != 0 {
+		t.Fatalf("expected 0 trial days for repeat user, code=%d input=%+v", recNoTrial.Code, pp.lastInput)
+	}
+
+	// 4. Confirm subscription endpoint checks PayPal and activates trialing/active
+	store.usedTrial = false
+	reqConfirm := httptest.NewRequest(http.MethodPost, "/api/v1/billing/paypal/confirm", bytes.NewBufferString(`{"subscription_id":"I-PP-123"}`))
+	reqConfirm.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	recConfirm := httptest.NewRecorder()
+	e.ServeHTTP(recConfirm, reqConfirm)
+	if recConfirm.Code != http.StatusOK || store.lastActivate.SubscriptionID != "I-PP-123" || store.lastActivate.Status != "trialing" {
+		t.Fatalf("expected confirmed trialing subscription, code=%d body=%s activate=%+v", recConfirm.Code, recConfirm.Body.String(), store.lastActivate)
+	}
+
+	// 5. Pending PayPal approval returns 409
+	pp.details = &billing.PayPalSubscriptionDetails{ID: "I-PP-123", Status: "APPROVAL_PENDING"}
+	reqPending := httptest.NewRequest(http.MethodPost, "/api/v1/billing/paypal/confirm", bytes.NewBufferString(`{"subscription_id":"I-PP-123"}`))
+	reqPending.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	recPending := httptest.NewRecorder()
+	e.ServeHTTP(recPending, reqPending)
+	if recPending.Code != http.StatusConflict {
+		t.Fatalf("expected 409 for APPROVAL_PENDING, got %d", recPending.Code)
+	}
+
+	// 6. PayPal signed webhook updates subscription
+	ppBody := []byte(`{"id":"WH-PP-1","event_type":"BILLING.SUBSCRIPTION.ACTIVATED","resource":{"id":"I-PP-123","custom_id":"ord-sub"}}`)
+	whReq := httptest.NewRequest(http.MethodPost, "/api/v1/webhooks/payments/paypal", bytes.NewReader(ppBody))
+	whReq.Header.Set("PAYPAL-TRANSMISSION-ID", "tx-1")
+	whReq.Header.Set("PAYPAL-TRANSMISSION-SIG", "sig-1")
+	recWh := httptest.NewRecorder()
+	e.ServeHTTP(recWh, whReq)
+	if recWh.Code != http.StatusOK || store.lastPayPalWh.SubscriptionID != "I-PP-123" || store.lastPayPalWh.Status != entities.PaymentStatusApproved {
+		t.Fatalf("expected verified PayPal webhook approval, code=%d body=%s wh=%+v", recWh.Code, recWh.Body.String(), store.lastPayPalWh)
+	}
+
+	// 7. Admin payments summary returns real records
+	reqPay := httptest.NewRequest(http.MethodGet, "/api/v1/admin/monetization/payments", nil)
+	reqPay.Header.Set("X-Test-Role", string(entities.RoleAdmin))
+	recPay := httptest.NewRecorder()
+	e.ServeHTTP(recPay, reqPay)
+	if recPay.Code != http.StatusOK {
+		t.Fatalf("expected 200 admin payments, got %d", recPay.Code)
 	}
 }
