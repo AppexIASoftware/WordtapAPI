@@ -126,14 +126,11 @@ func loadMonetizationConfigs(ctx context.Context, repo domainRepo.PlatformSettin
 		PlatformSplit:   30,
 		Currency:        entities.CurrencyPEN,
 	}
+	defaultPayPalGateway := map[string]any{
+		"paypal": map[string]string{"mode": "subscriptions", "currency": entities.CurrencyUSD},
+	}
 	if isAdmin {
-		plans.Gateways = map[string]any{
-			"paypal":      map[string]string{"mode": "subscriptions", "currency": entities.CurrencyUSD},
-			"mercadopago": map[string]string{"planId": "mp_wordtap_pro_pen"},
-			"stripe":      map[string]string{"subPriceId": "price_wordtap_pro_pen"},
-			"apple":       map[string]string{"productId": "com.wordtap.pro.monthly", "tier": "S/ 29.90/mes"},
-			"google":      map[string]string{"productId": "wordtap_pro_monthly", "basePlanId": "monthly-pen"},
-		}
+		plans.Gateways = defaultPayPalGateway
 	}
 	admob := AdMobConfigDTO{
 		InterstitialFreq: 3,
@@ -156,10 +153,15 @@ func loadMonetizationConfigs(ctx context.Context, repo domainRepo.PlatformSettin
 		case settingCmd.SettingKeyMonetizationPlans:
 			var parsed PlansConfigDTO
 			if err := json.Unmarshal([]byte(s.Value), &parsed); err == nil && parsed.SubPrice > 0 {
-				if parsed.Gateways == nil {
-					parsed.Gateways = plans.Gateways
-				}
-				if !isAdmin {
+				if isAdmin {
+					ppGateway := defaultPayPalGateway["paypal"]
+					if gwMap, ok := parsed.Gateways.(map[string]any); ok {
+						if existingPP, hasPP := gwMap["paypal"]; hasPP && existingPP != nil {
+							ppGateway = existingPP
+						}
+					}
+					parsed.Gateways = map[string]any{"paypal": ppGateway}
+				} else {
 					parsed.Gateways = nil
 				}
 				if parsed.ExchangeRatePen <= 0 {

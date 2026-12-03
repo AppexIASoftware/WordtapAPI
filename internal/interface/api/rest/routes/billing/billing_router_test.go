@@ -3,16 +3,10 @@ package billing_test
 import (
 	"bytes"
 	"context"
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"strconv"
 	"testing"
-	"time"
 
 	"github.com/labstack/echo/v5"
 
@@ -23,7 +17,6 @@ import (
 )
 
 type stubBillingStore struct {
-	lastWebhook   infraRepo.WebhookEventParams
 	lastPayPalWh  infraRepo.PayPalWebhookSyncParams
 	lastActivate  infraRepo.PayPalActivateParams
 	courses       []infraRepo.AdminMonetizationCourseRow
@@ -48,20 +41,11 @@ func (s *stubBillingStore) CreateCourseOrder(_ context.Context, userID, courseID
 }
 
 func (s *stubBillingStore) CreateSubscriptionOrder(_ context.Context, userID, provider string, priceCents int, _ string) (*entities.Order, error) {
-	curr := entities.CurrencyPEN
-	if provider == "paypal" {
-		curr = entities.CurrencyUSD
-	}
-	return &entities.Order{ID: "ord-sub", UserID: userID, ProductID: "prod-sub", Provider: provider, AmountCents: priceCents, Currency: curr, Status: entities.PaymentStatusPending}, nil
+	return &entities.Order{ID: "ord-sub", UserID: userID, ProductID: "prod-sub", Provider: provider, AmountCents: priceCents, Currency: entities.CurrencyUSD, Status: entities.PaymentStatusPending}, nil
 }
 
 func (s *stubBillingStore) ListStudentEntitlements(_ context.Context, _ string) (*infraRepo.StudentEntitlementSummary, error) {
 	return &infraRepo.StudentEntitlementSummary{HasActiveSubscription: true, Currency: entities.CurrencyPEN, CourseIDs: []string{"c-real"}}, nil
-}
-
-func (s *stubBillingStore) ProcessPaymentWebhook(_ context.Context, params infraRepo.WebhookEventParams) (*infraRepo.WebhookProcessResult, error) {
-	s.lastWebhook = params
-	return &infraRepo.WebhookProcessResult{OrderID: params.OrderID, Status: params.Status}, nil
 }
 
 func (s *stubBillingStore) ListMonetizationOverviewCourses(_ context.Context, instructorID string) ([]infraRepo.AdminMonetizationCourseRow, error) {
@@ -114,28 +98,6 @@ func (s *stubSettings) Get(_ context.Context, key string) (*entities.PlatformSet
 func (s *stubSettings) Set(context.Context, string, string) error              { return nil }
 func (s *stubSettings) GetAll(context.Context) ([]entities.PlatformSetting, error) { return s.items, nil }
 
-func signStripe(payload []byte, secret string, ts int64) string {
-	mac := hmac.New(sha256.New, []byte(secret))
-	_, _ = fmt.Fprintf(mac, "%d.", ts)
-	mac.Write(payload)
-	return fmt.Sprintf("t=%d,v1=%s", ts, hex.EncodeToString(mac.Sum(nil)))
-}
-
-func signMP(dataID, reqID, secret, ts string) string {
-	mac := hmac.New(sha256.New, []byte(secret))
-	_, _ = fmt.Fprintf(mac, "id:%s;request-id:%s;ts:%s;", dataID, reqID, ts)
-	return fmt.Sprintf("ts=%s,v1=%s", ts, hex.EncodeToString(mac.Sum(nil)))
-}
-
-type stubMPFetcher struct {
-	payment *billing.MercadoPagoPayment
-	err     error
-}
-
-func (f *stubMPFetcher) FetchPayment(_ context.Context, _ string) (*billing.MercadoPagoPayment, error) {
-	return f.payment, f.err
-}
-
 type stubPayPalClient struct {
 	configured bool
 	lastInput  billing.PayPalCreateSubscriptionInput
@@ -170,11 +132,7 @@ func (p *stubPayPalClient) VerifyWebhookSignature(_ context.Context, _ billing.P
 	return p.sigOK, p.sigErr
 }
 
-func setupBillingTestEcho(store *stubBillingStore, settings *stubSettings, stripeSec, mpSec string, mpFetcher billing.MercadoPagoPaymentFetcher) *echo.Echo {
-	return setupBillingTestEchoWithPayPal(store, settings, stripeSec, mpSec, mpFetcher, nil)
-}
-
-func setupBillingTestEchoWithPayPal(store *stubBillingStore, settings *stubSettings, stripeSec, mpSec string, mpFetcher billing.MercadoPagoPaymentFetcher, pp billing.PayPalClient) *echo.Echo {
+func setupBillingTestEcho(store *stubBillingStore, settings *stubSettings, pp billing.PayPalClient) *echo.Echo {
 	e := echo.New()
 	v1 := e.Group("/api/v1")
 	auth := func(next echo.HandlerFunc) echo.HandlerFunc {
@@ -192,9 +150,8 @@ func setupBillingTestEchoWithPayPal(store *stubBillingStore, settings *stubSetti
 			return next(c)
 		}
 	}
-	br := billing.NewBillingRouter(store, settings, stripeSec, mpSec).
+	br := billing.NewBillingRouter(store, settings).
 		WithSimulatedPurchases(store, true).
-		WithMercadoPagoFetcher(mpFetcher).
 		WithPayPalClient(pp)
 	br.RegisterRoutes(v1, auth, restMiddleware.RequireRole(entities.RoleStudent), nil)
 	mr := billing.NewMonetizationAdminRouter(store, settings)
@@ -207,9 +164,9 @@ func TestBillingRouter_CheckoutAndEntitlementsInPEN(t *testing.T) {
 	settings := &stubSettings{items: []entities.PlatformSetting{
 		{Key: "monetization_plans_config", Value: `{"subPrice":34.9,"currency":"PEN"}`},
 	}}
-	e := setupBillingTestEcho(store, settings, "whsec_test", "mpsec_test", nil)
+	e := setupBillingTestEcho(store, settings, nil)
 
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/billing/checkout/course/c-1", bytes.NewBufferString(`{"provider":"mercadopago"}`))
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/billing/checkout/course/c-1", bytes.NewBufferString(`{"provider":"paypal"}`))
 	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
 	rec := httptest.NewRecorder()
 	e.ServeHTTP(rec, req)
@@ -218,20 +175,24 @@ func TestBillingRouter_CheckoutAndEntitlementsInPEN(t *testing.T) {
 	}
 	var res map[string]any
 	_ = json.Unmarshal(rec.Body.Bytes(), &res)
-	if res["currency"] != "PEN" || res["amount_cents"] != float64(2990) {
+	if res["currency"] != "PEN" || res["amount_cents"] != float64(2990) || res["provider"] != "paypal" {
 		t.Fatalf("unexpected course checkout payload: %+v", res)
 	}
 
-	reqSub := httptest.NewRequest(http.MethodPost, "/api/v1/billing/checkout/subscription", bytes.NewBufferString(`{}`))
-	reqSub.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
-	recSub := httptest.NewRecorder()
-	e.ServeHTTP(recSub, reqSub)
-	if recSub.Code != http.StatusCreated {
-		t.Fatalf("expected 201 for sub checkout, got %d", recSub.Code)
+	reqBad := httptest.NewRequest(http.MethodPost, "/api/v1/billing/checkout/course/c-1", bytes.NewBufferString(`{"provider":"stripe"}`))
+	reqBad.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	recBad := httptest.NewRecorder()
+	e.ServeHTTP(recBad, reqBad)
+	if recBad.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 rejecting stripe provider, got %d", recBad.Code)
 	}
-	_ = json.Unmarshal(recSub.Body.Bytes(), &res)
-	if res["amount_cents"] != float64(3490) || res["currency"] != "PEN" {
-		t.Fatalf("expected 3490 PEN subscription order, got %+v", res)
+
+	reqSubBad := httptest.NewRequest(http.MethodPost, "/api/v1/billing/checkout/subscription", bytes.NewBufferString(`{"provider":"mercadopago"}`))
+	reqSubBad.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	recSubBad := httptest.NewRecorder()
+	e.ServeHTTP(recSubBad, reqSubBad)
+	if recSubBad.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 rejecting mercadopago provider, got %d", recSubBad.Code)
 	}
 
 	recEnt := httptest.NewRecorder()
@@ -246,73 +207,30 @@ func TestBillingRouter_CheckoutAndEntitlementsInPEN(t *testing.T) {
 	}
 }
 
-func TestBillingRouter_HMACWebhooks(t *testing.T) {
+func TestBillingRouter_PayPalOnlyWebhooks(t *testing.T) {
 	store := &stubBillingStore{}
-	mpFetcher := &stubMPFetcher{
-		payment: &billing.MercadoPagoPayment{
-			ID:                "998877",
-			ExternalReference: "ord-mp-verified",
-			Status:            "approved",
-			Currency:          "PEN",
-			AmountCents:       2990,
-		},
-	}
-	e := setupBillingTestEcho(store, &stubSettings{}, "whsec_test", "mpsec_test", mpFetcher)
-	now := time.Now().UTC().Unix()
+	eNoPP := setupBillingTestEcho(store, &stubSettings{}, nil)
 
-	stripeBody := []byte(`{"id":"evt_1","type":"checkout.session.completed","data":{"object":{"id":"cs_1","payment_intent":"pi_1","amount_total":2990,"currency":"pen","metadata":{"order_id":"ord-1"}}}}`)
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/webhooks/payments/stripe", bytes.NewReader(stripeBody))
-	req.Header.Set("Stripe-Signature", signStripe(stripeBody, "whsec_test", now))
-	rec := httptest.NewRecorder()
-	e.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK || store.lastWebhook.Status != entities.PaymentStatusApproved || store.lastWebhook.Currency != "PEN" {
-		t.Fatalf("expected Stripe webhook 200 approved PEN, code=%d body=%s last=%+v", rec.Code, rec.Body.String(), store.lastWebhook)
+	for _, provider := range []string{"stripe", "mercadopago", "apple", "google"} {
+		rec := httptest.NewRecorder()
+		eNoPP.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/webhooks/payments/"+provider, bytes.NewBufferString(`{}`)))
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400 for discarded webhook provider %s, got %d", provider, rec.Code)
+		}
 	}
 
-	badReq := httptest.NewRequest(http.MethodPost, "/api/v1/webhooks/payments/stripe", bytes.NewReader(stripeBody))
-	badReq.Header.Set("Stripe-Signature", signStripe(stripeBody, "wrong_secret", now))
-	recBad := httptest.NewRecorder()
-	e.ServeHTTP(recBad, badReq)
-	if recBad.Code != http.StatusUnauthorized {
-		t.Fatalf("expected 401 for bad Stripe HMAC, got %d", recBad.Code)
+	recNoCfg := httptest.NewRecorder()
+	eNoPP.ServeHTTP(recNoCfg, httptest.NewRequest(http.MethodPost, "/api/v1/webhooks/payments/paypal", bytes.NewBufferString(`{"id":"WH-1"}`)))
+	if recNoCfg.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503 fail-closed when PayPal client is unconfigured, got %d", recNoCfg.Code)
 	}
 
-	// Body contains spoofed reference & amount, but verified server-to-server lookup wins
-	mpBody := []byte(`{"id":"mp-evt-1","action":"payment.updated","data":{"id":"998877"},"external_reference":"tampered","transaction_amount":0.01}`)
-	tsStr := strconv.FormatInt(now, 10)
-	mpReq := httptest.NewRequest(http.MethodPost, "/api/v1/webhooks/payments/mercadopago?data.id=998877", bytes.NewReader(mpBody))
-	mpReq.Header.Set("x-request-id", "req-abc")
-	mpReq.Header.Set("x-signature", signMP("998877", "req-abc", "mpsec_test", tsStr))
-	recMP := httptest.NewRecorder()
-	e.ServeHTTP(recMP, mpReq)
-	if recMP.Code != http.StatusOK || store.lastWebhook.OrderID != "ord-mp-verified" || store.lastWebhook.AmountCents != 2990 {
-		t.Fatalf("expected verified MP payment ord-mp-verified 2990 PEN, code=%d body=%s last=%+v", recMP.Code, recMP.Body.String(), store.lastWebhook)
-	}
-
-	mismatchReq := httptest.NewRequest(http.MethodPost, "/api/v1/webhooks/payments/mercadopago?data.id=111111", bytes.NewReader(mpBody))
-	mismatchReq.Header.Set("x-request-id", "req-abc")
-	mismatchReq.Header.Set("x-signature", signMP("111111", "req-abc", "mpsec_test", tsStr))
-	recMis := httptest.NewRecorder()
-	e.ServeHTTP(recMis, mismatchReq)
-	if recMis.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400 on query/body data.id mismatch, got %d", recMis.Code)
-	}
-
-	eNoFetcher := setupBillingTestEcho(store, &stubSettings{}, "whsec_test", "mpsec_test", nil)
-	mpNoFetchReq := httptest.NewRequest(http.MethodPost, "/api/v1/webhooks/payments/mercadopago?data.id=998877", bytes.NewReader(mpBody))
-	mpNoFetchReq.Header.Set("x-request-id", "req-abc")
-	mpNoFetchReq.Header.Set("x-signature", signMP("998877", "req-abc", "mpsec_test", tsStr))
-	recNoFetch := httptest.NewRecorder()
-	eNoFetcher.ServeHTTP(recNoFetch, mpNoFetchReq)
-	if recNoFetch.Code != http.StatusServiceUnavailable {
-		t.Fatalf("expected 503 when MP access token fetcher is not configured, got %d", recNoFetch.Code)
-	}
-
-	eNoSec := setupBillingTestEcho(store, &stubSettings{}, "", "", nil)
-	recNoSec := httptest.NewRecorder()
-	eNoSec.ServeHTTP(recNoSec, httptest.NewRequest(http.MethodPost, "/api/v1/webhooks/payments/mercadopago", bytes.NewReader(mpBody)))
-	if recNoSec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("expected 503 fail-closed when secret missing, got %d", recNoSec.Code)
+	ppBadSig := &stubPayPalClient{configured: true, sigOK: false}
+	eBadSig := setupBillingTestEcho(store, &stubSettings{}, ppBadSig)
+	recBadSig := httptest.NewRecorder()
+	eBadSig.ServeHTTP(recBadSig, httptest.NewRequest(http.MethodPost, "/api/v1/webhooks/payments/paypal", bytes.NewBufferString(`{"id":"WH-1"}`)))
+	if recBadSig.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 when PayPal signature is invalid, got %d", recBadSig.Code)
 	}
 }
 
@@ -322,8 +240,9 @@ func TestMonetizationAdminRouter_OverviewAndRBAC(t *testing.T) {
 	}
 	settings := &stubSettings{items: []entities.PlatformSetting{
 		{Key: "course_min_price_pen", Value: "2500"},
+		{Key: "monetization_plans_config", Value: `{"subPrice":29.9,"courseMin":25,"courseMax":100,"teacherSplit":70,"platformSplit":30,"gateways":{"paypal":{"mode":"subscriptions","currency":"USD"},"stripe":{"subPriceId":"legacy"},"apple":{"productId":"legacy"}}}`},
 	}}
-	e := setupBillingTestEcho(store, settings, "", "", nil)
+	e := setupBillingTestEcho(store, settings, nil)
 
 	reqEmpty := httptest.NewRequest(http.MethodGet, "/api/v1/admin/monetization/overview", nil)
 	reqEmpty.Header.Set("X-Test-Role", string(entities.RoleInstructor))
@@ -363,6 +282,13 @@ func TestMonetizationAdminRouter_OverviewAndRBAC(t *testing.T) {
 	if recAdm.Code != http.StatusOK || store.lastTeacher != "" {
 		t.Fatalf("expected unscoped admin overview, code=%d teacher=%q", recAdm.Code, store.lastTeacher)
 	}
+	var admResp map[string]any
+	_ = json.Unmarshal(recAdm.Body.Bytes(), &admResp)
+	admPlans := admResp["plans_config"].(map[string]any)
+	gw := admPlans["gateways"].(map[string]any)
+	if len(gw) != 1 || gw["paypal"] == nil {
+		t.Fatalf("expected paypal-only gateways in admin overview, got %+v", gw)
+	}
 }
 
 func TestPayPalSubscriptionFlowAndAdminPayments(t *testing.T) {
@@ -380,7 +306,7 @@ func TestPayPalSubscriptionFlowAndAdminPayments(t *testing.T) {
 		{Key: "monetization_plans_config", Value: `{"subPrice":29.9,"subPriceUsd":7.99,"exchangeRatePen":3.74,"trialDays":10,"currency":"PEN"}`},
 	}}
 	pp := &stubPayPalClient{configured: true, sigOK: true}
-	e := setupBillingTestEchoWithPayPal(store, settings, "", "", nil, pp)
+	e := setupBillingTestEcho(store, settings, pp)
 
 	// 1. Dynamic offer returns PEN + USD + Trial eligibility
 	recOffer := httptest.NewRecorder()

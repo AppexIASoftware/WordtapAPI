@@ -48,21 +48,33 @@ func (r *BillingRouter) GetSubscriptionOffer(c *echo.Context) error {
 	})
 }
 
-func (r *BillingRouter) requirePayPalContext(c *echo.Context) (string, error) {
+func requireSessionUser(c *echo.Context) (string, error) {
 	userID, _ := c.Get("user_id").(string)
 	if strings.TrimSpace(userID) == "" {
 		return "", response.Fail(c, http.StatusUnauthorized, "Sesión no válida.")
 	}
+	return userID, nil
+}
+
+func (r *BillingRouter) requirePayPalClient(c *echo.Context) error {
 	if r.paypalClient == nil || !r.paypalClient.IsConfigured() {
-		return "", response.Fail(c, http.StatusServiceUnavailable, "PayPal no está configurado en el servidor.")
+		return response.Fail(c, http.StatusServiceUnavailable, "PayPal no está configurado en el servidor.")
+	}
+	return nil
+}
+
+func (r *BillingRouter) requirePayPalContext(c *echo.Context) (string, error) {
+	userID, err := requireSessionUser(c)
+	if err != nil {
+		return "", err
+	}
+	if err := r.requirePayPalClient(c); err != nil {
+		return "", err
 	}
 	return userID, nil
 }
 
 func (r *BillingRouter) createPayPalSubscriptionCheckout(c *echo.Context, userID string) error {
-	if r.paypalClient == nil || !r.paypalClient.IsConfigured() {
-		return response.Fail(c, http.StatusServiceUnavailable, "PayPal no está configurado en el servidor.")
-	}
 	ctx := c.Request().Context()
 	plans, _ := loadMonetizationConfigs(ctx, r.settingRepo, false)
 	usdCents := int(math.Round(plans.SubPriceUsd * 100))

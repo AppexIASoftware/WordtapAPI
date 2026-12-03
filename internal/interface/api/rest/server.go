@@ -453,9 +453,8 @@ func NewServer(db *gorm.DB) (*Server, error) {
 		WithInsightsHandler(vocabQuery.NewGetReviewInsightsHandler(userVocabRepo)).
 		RegisterRoutes(v1, authRequired)
 	device.NewDeviceRouter(deviceRepo).RegisterRoutes(v1, authRequired)
-	billingRoute.NewBillingRouter(billingRepo, settingRepo, os.Getenv("STRIPE_WEBHOOK_SECRET"), os.Getenv("MERCADOPAGO_WEBHOOK_SECRET")).
+	billingRoute.NewBillingRouter(billingRepo, settingRepo).
 		WithSimulatedPurchases(simLister, simulationEnabled).
-		WithMercadoPagoFetcher(billingRoute.NewHTTPMercadoPagoClient(os.Getenv("MERCADOPAGO_ACCESS_TOKEN"))).
 		WithPayPalClient(billingRoute.NewHTTPPayPalClientFromEnv()).
 		RegisterRoutes(v1, authRequired, studentOnly, restMiddleware.IPRateLimiter(20, 40))
 	billingRoute.NewMonetizationAdminRouter(billingRepo, settingRepo).RegisterRoutes(v1, authRequired, instructorOrAdmin)
