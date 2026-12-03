@@ -37,8 +37,8 @@ func TestSetPlatformSetting_MonetizationValidationAndPENNormalization(t *testing
 	repo := &stubSettingRepo{data: map[string]string{}}
 	handler := NewSetPlatformSettingHandler(repo)
 
-	t.Run("accepts plans config, normalizes currency to PEN, and syncs course_min_price_pen", func(t *testing.T) {
-		payload := `{"subPrice":29.9,"trialDays":7,"freeLives":5,"courseMin":25.5,"courseMax":199.9,"teacherSplit":70,"platformSplit":30,"gateways":{"mercadopago":{"planId":"mp-pro"}}}`
+	t.Run("accepts plans config, normalizes currency to PEN, restricts gateways to paypal, and syncs course_min_price_pen", func(t *testing.T) {
+		payload := `{"subPrice":29.9,"trialDays":7,"freeLives":5,"courseMin":25.5,"courseMax":199.9,"teacherSplit":70,"platformSplit":30,"gateways":{"paypal":{"mode":"subscriptions"},"stripe":{"subPriceId":"legacy"},"mercadopago":{"planId":"mp-pro"}}}`
 		err := handler.Handle(context.Background(), SetPlatformSettingCommand{
 			Key:   SettingKeyMonetizationPlans,
 			Value: payload,
@@ -50,8 +50,8 @@ func TestSetPlatformSetting_MonetizationValidationAndPENNormalization(t *testing
 			t.Fatalf("expected course_min_price_pen=2550, got %q", repo.data["course_min_price_pen"])
 		}
 		saved := repo.data[SettingKeyMonetizationPlans]
-		if !strings.Contains(saved, `"currency":"PEN"`) || !strings.Contains(saved, `"mp-pro"`) {
-			t.Fatalf("expected normalized currency PEN and preserved gateways, got %s", saved)
+		if !strings.Contains(saved, `"currency":"PEN"`) || !strings.Contains(saved, `"paypal"`) || strings.Contains(saved, `"stripe"`) || strings.Contains(saved, `"mercadopago"`) {
+			t.Fatalf("expected normalized currency PEN and paypal-only gateways, got %s", saved)
 		}
 	})
 

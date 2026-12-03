@@ -37,7 +37,7 @@ type Product struct {
 	Name              string      `gorm:"type:varchar(180);not null" json:"name"`
 	Description       *string     `gorm:"type:text" json:"description"`
 	ProductType       ProductType `gorm:"type:varchar(40);not null" json:"product_type"`
-	Provider          string      `gorm:"type:varchar(40);default:'stripe';not null" json:"provider"`
+	Provider          string      `gorm:"type:varchar(40);default:'paypal';not null" json:"provider"`
 	ProviderProductID *string     `gorm:"type:varchar(255)" json:"provider_product_id"`
 	ProviderPriceID   *string     `gorm:"type:varchar(255)" json:"provider_price_id"`
 	PriceCents        int         `gorm:"not null" json:"price_cents"`
@@ -64,7 +64,7 @@ type Order struct {
 	ID                 string        `gorm:"type:varchar(36);primaryKey" json:"id"`
 	UserID             string        `gorm:"type:varchar(36);not null;index:idx_orders_user,priority:1;uniqueIndex:idx_orders_user_idempotency,priority:1" json:"user_id"`
 	ProductID          string        `gorm:"type:varchar(36);not null;index" json:"product_id"`
-	Provider           string        `gorm:"type:varchar(40);default:'stripe';not null" json:"provider"`
+	Provider           string        `gorm:"type:varchar(40);default:'paypal';not null" json:"provider"`
 	ProviderCheckoutID *string       `gorm:"type:varchar(255);uniqueIndex" json:"provider_checkout_id"`
 	ProviderPaymentID  *string       `gorm:"type:varchar(255)" json:"provider_payment_id"`
 	AmountCents        int           `gorm:"not null" json:"amount_cents"`

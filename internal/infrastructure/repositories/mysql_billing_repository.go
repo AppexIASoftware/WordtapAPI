@@ -13,27 +13,12 @@ import (
 )
 
 var (
-	ErrOrderNotFound             = errors.New("order not found")
-	ErrPaymentAmountMismatch     = errors.New("payment amount does not match order")
-	ErrPaymentCurrencyMismatch   = errors.New("payment currency must be PEN")
-	ErrCourseAlreadyOwned        = errors.New("student already owns this course")
-	ErrCourseNotPurchasableReal  = errors.New("course is not available for purchase")
+	ErrOrderNotFound              = errors.New("order not found")
+	ErrCourseAlreadyOwned         = errors.New("student already owns this course")
+	ErrCourseNotPurchasableReal   = errors.New("course is not available for purchase")
 	ErrBillingIdempotencyConflict = errors.New("idempotency key belongs to another item")
-	ErrBillingStudentRequired    = errors.New("active student account is required")
+	ErrBillingStudentRequired     = errors.New("active student account is required")
 )
-
-type WebhookEventParams struct {
-	Provider           string
-	ProviderEventID    string
-	EventType          string
-	OrderID            string
-	ProviderCheckoutID string
-	ProviderPaymentID  string
-	Status             entities.PaymentStatus
-	AmountCents        int
-	Currency           string
-	RawPayload         string
-}
 
 type WebhookProcessResult struct {
 	AlreadyProcessed bool
@@ -152,7 +137,11 @@ func (r *MySQLBillingRepository) ListStudentEntitlements(ctx context.Context, us
 }
 
 func (r *MySQLBillingRepository) CreateCourseOrder(ctx context.Context, userID, courseID, provider, idempotencyKey string) (*entities.Order, error) {
-	provider = normalizeProvider(provider)
+	p, ok := normalizeProvider(provider)
+	if !ok {
+		return nil, ErrOrderProviderMismatch
+	}
+	provider = p
 	key := strings.TrimSpace(idempotencyKey)
 	var out entities.Order
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -191,11 +180,11 @@ func (r *MySQLBillingRepository) CreateCourseOrder(ctx context.Context, userID, 
 		if owned {
 			return ErrCourseAlreadyOwned
 		}
-		prod, err := findOrUpsertProductTx(tx, &course.ID, course.Title, entities.ProductTypeOneTimeCourse, provider, course.PriceCents, entities.AccessTierCourse)
+		prod, err := findOrUpsertProductTx(tx, &course.ID, course.Title, entities.ProductTypeOneTimeCourse, provider, course.PriceCents, entities.CurrencyPEN, entities.AccessTierCourse)
 		if err != nil {
 			return err
 		}
-		out = newPendingOrder(userID, prod.ID, provider, course.PriceCents, key)
+		out = newPendingOrder(userID, prod.ID, provider, course.PriceCents, entities.CurrencyPEN, key)
 		return tx.Create(&out).Error
 	})
 	if err != nil {
@@ -208,8 +197,12 @@ func (r *MySQLBillingRepository) CreateSubscriptionOrder(ctx context.Context, us
 	if priceCents < 100 {
 		return nil, ErrCourseNotPurchasableReal
 	}
-	provider = normalizeProvider(provider)
-	currency := expectedCurrencyForProvider(provider)
+	p, ok := normalizeProvider(provider)
+	if !ok {
+		return nil, ErrOrderProviderMismatch
+	}
+	provider = p
+	currency := entities.CurrencyUSD
 	key := strings.TrimSpace(idempotencyKey)
 	var out entities.Order
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -231,11 +224,11 @@ func (r *MySQLBillingRepository) CreateSubscriptionOrder(ctx context.Context, us
 				return err
 			}
 		}
-		prod, err := findOrUpsertProductTxWithCurrency(tx, nil, "Suscripción mensual WordTap", entities.ProductTypeMonthlySubscription, provider, priceCents, currency, entities.AccessTierSubscription)
+		prod, err := findOrUpsertProductTx(tx, nil, "Suscripción mensual WordTap", entities.ProductTypeMonthlySubscription, provider, priceCents, currency, entities.AccessTierSubscription)
 		if err != nil {
 			return err
 		}
-		out = newPendingOrderWithCurrency(userID, prod.ID, provider, priceCents, currency, key)
+		out = newPendingOrder(userID, prod.ID, provider, priceCents, currency, key)
 		return tx.Create(&out).Error
 	})
 	if err != nil {

@@ -114,36 +114,11 @@ func (h *SetPlatformSettingHandler) Handle(ctx context.Context, cmd SetPlatformS
 	}
 
 	if key == SettingKeyMonetizationPlans {
-		var cfg monetizationPlansPayload
-		if err := decodeStrictJSON(val, &cfg); err != nil {
-			return apperrors.New("El formato de la configuración de planes no es válido.")
-		}
-		if cfg.Currency != "" && !strings.EqualFold(strings.TrimSpace(cfg.Currency), entities.CurrencyPEN) {
-			return apperrors.New("La moneda de la plataforma debe ser PEN (Soles).")
-		}
-		subCents, okSub := priceToCentsBounded(cfg.SubPrice, minSettingPriceCents, maxSettingPriceCents)
-		minCents, okMin := priceToCentsBounded(cfg.CourseMin, minSettingPriceCents, maxSettingPriceCents)
-		maxCents, okMax := priceToCentsBounded(cfg.CourseMax, minSettingPriceCents, maxSettingPriceCents)
-		if !okSub || !okMin || !okMax || maxCents < minCents || subCents <= 0 {
-			return apperrors.New("Los precios de suscripción y límites de curso en Soles deben ser válidos.")
-		}
-		if cfg.SubPriceUsd != 0 {
-			if _, okUsd := priceToCentsBounded(cfg.SubPriceUsd, minSettingPriceCents, maxSettingPriceCents); !okUsd {
-				return apperrors.New("El precio de suscripción en USD debe ser válido.")
-			}
-		}
-		if cfg.ExchangeRatePen != 0 && (math.IsNaN(cfg.ExchangeRatePen) || math.IsInf(cfg.ExchangeRatePen, 0) || cfg.ExchangeRatePen < 0.5 || cfg.ExchangeRatePen > 50) {
-			return apperrors.New("El tipo de cambio referencial PEN/USD debe estar entre 0.50 y 50.00.")
-		}
-		if cfg.TeacherSplit < 0 || cfg.PlatformSplit < 0 || cfg.TeacherSplit+cfg.PlatformSplit != 100 {
-			return apperrors.New("La distribución entre docente y plataforma debe sumar exactamente 100%.")
-		}
-		cfg.Currency = entities.CurrencyPEN
-		normalized, err := json.Marshal(cfg)
+		normalizedVal, minCents, err := normalizeMonetizationPlansSetting(val)
 		if err != nil {
 			return err
 		}
-		val = string(normalized)
+		val = normalizedVal
 		if err := h.repo.Set(ctx, "course_min_price_pen", strconv.Itoa(minCents)); err != nil {
 			return err
 		}
@@ -180,4 +155,52 @@ func (h *SetPlatformSettingHandler) Handle(ctx context.Context, cmd SetPlatformS
 	}
 
 	return h.repo.Set(ctx, key, val)
+}
+
+func normalizeMonetizationPlansSetting(raw string) (string, int, error) {
+	var cfg monetizationPlansPayload
+	if err := decodeStrictJSON(raw, &cfg); err != nil {
+		return "", 0, apperrors.New("El formato de la configuración de planes no es válido.")
+	}
+	if cfg.Currency != "" && !strings.EqualFold(strings.TrimSpace(cfg.Currency), entities.CurrencyPEN) {
+		return "", 0, apperrors.New("La moneda de la plataforma debe ser PEN (Soles).")
+	}
+	subCents, okSub := priceToCentsBounded(cfg.SubPrice, minSettingPriceCents, maxSettingPriceCents)
+	minCents, okMin := priceToCentsBounded(cfg.CourseMin, minSettingPriceCents, maxSettingPriceCents)
+	maxCents, okMax := priceToCentsBounded(cfg.CourseMax, minSettingPriceCents, maxSettingPriceCents)
+	if !okSub || !okMin || !okMax || maxCents < minCents || subCents <= 0 {
+		return "", 0, apperrors.New("Los precios de suscripción y límites de curso en Soles deben ser válidos.")
+	}
+	if cfg.SubPriceUsd != 0 {
+		if _, okUsd := priceToCentsBounded(cfg.SubPriceUsd, minSettingPriceCents, maxSettingPriceCents); !okUsd {
+			return "", 0, apperrors.New("El precio de suscripción en USD debe ser válido.")
+		}
+	}
+	if cfg.ExchangeRatePen != 0 && (math.IsNaN(cfg.ExchangeRatePen) || math.IsInf(cfg.ExchangeRatePen, 0) || cfg.ExchangeRatePen < 0.5 || cfg.ExchangeRatePen > 50) {
+		return "", 0, apperrors.New("El tipo de cambio referencial PEN/USD debe estar entre 0.50 y 50.00.")
+	}
+	if cfg.TeacherSplit < 0 || cfg.PlatformSplit < 0 || cfg.TeacherSplit+cfg.PlatformSplit != 100 {
+		return "", 0, apperrors.New("La distribución entre docente y plataforma debe sumar exactamente 100%.")
+	}
+	cfg.Currency = entities.CurrencyPEN
+	if cfg.Gateways != nil {
+		pp := map[string]string{
+			"mode":     "subscriptions",
+			"currency": entities.CurrencyUSD,
+		}
+		if existing, ok := cfg.Gateways["paypal"]; ok {
+			if m := strings.TrimSpace(existing["mode"]); m != "" {
+				pp["mode"] = m
+			}
+			if cur := strings.TrimSpace(existing["currency"]); cur != "" {
+				pp["currency"] = cur
+			}
+		}
+		cfg.Gateways = map[string]map[string]string{"paypal": pp}
+	}
+	normalized, err := json.Marshal(cfg)
+	if err != nil {
+		return "", 0, err
+	}
+	return string(normalized), minCents, nil
 }
