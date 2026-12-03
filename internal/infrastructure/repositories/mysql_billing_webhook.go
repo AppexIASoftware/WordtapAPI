@@ -19,57 +19,39 @@ var (
 )
 
 func (r *MySQLBillingRepository) ProcessPaymentWebhook(ctx context.Context, params WebhookEventParams) (*WebhookProcessResult, error) {
+	provider := normalizeProvider(params.Provider)
+	expectedCurrency := expectedCurrencyForProvider(provider)
 	curr := strings.TrimSpace(params.Currency)
 	if params.Status == entities.PaymentStatusApproved {
-		if !strings.EqualFold(curr, entities.CurrencyPEN) {
+		if !strings.EqualFold(curr, expectedCurrency) {
 			return nil, ErrPaymentCurrencyMismatch
 		}
 		if params.AmountCents <= 0 {
 			return nil, ErrPaymentAmountMismatch
 		}
-	} else if curr != "" && !strings.EqualFold(curr, entities.CurrencyPEN) {
+	} else if curr != "" && !strings.EqualFold(curr, expectedCurrency) {
 		return nil, ErrPaymentCurrencyMismatch
 	}
-	provider := normalizeProvider(params.Provider)
 	var out WebhookProcessResult
 
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var existingEvt entities.PaymentEvent
-		evtErr := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-			Where("provider_event_id = ?", params.ProviderEventID).
-			First(&existingEvt).Error
-		if evtErr == nil && existingEvt.ProcessedAt != nil {
-			out = WebhookProcessResult{
-				AlreadyProcessed: true,
-				OrderID:          params.OrderID,
-				Status:           params.Status,
-			}
+		existingEvt, evtErr, already, err := lockPaymentEventTx(tx, params.ProviderEventID, params.OrderID, params.Status)
+		if err != nil {
+			return err
+		}
+		if already != nil {
+			out = *already
 			return nil
 		}
-		if evtErr != nil && !errors.Is(evtErr, gorm.ErrRecordNotFound) {
-			return evtErr
-		}
 
-		var order entities.Order
-		orderQuery := tx.Clauses(clause.Locking{Strength: "UPDATE"})
-		switch {
-		case strings.TrimSpace(params.OrderID) != "":
-			orderQuery = orderQuery.Where("id = ?", strings.TrimSpace(params.OrderID))
-		case strings.TrimSpace(params.ProviderCheckoutID) != "":
-			orderQuery = orderQuery.Where("provider_checkout_id = ?", strings.TrimSpace(params.ProviderCheckoutID))
-		default:
-			return ErrOrderNotFound
-		}
-		if err := orderQuery.First(&order).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return ErrOrderNotFound
-			}
+		order, err := lockOrderForUpdateTx(tx, params.OrderID, params.ProviderCheckoutID)
+		if err != nil {
 			return err
 		}
 		if !strings.EqualFold(order.Provider, provider) {
 			return ErrOrderProviderMismatch
 		}
-		if !strings.EqualFold(order.Currency, entities.CurrencyPEN) {
+		if !strings.EqualFold(order.Currency, expectedCurrency) {
 			return ErrPaymentCurrencyMismatch
 		}
 		if params.Status == entities.PaymentStatusApproved {
@@ -91,16 +73,16 @@ func (r *MySQLBillingRepository) ProcessPaymentWebhook(ctx context.Context, para
 		now := time.Now().UTC()
 		switch params.Status {
 		case entities.PaymentStatusApproved:
-			if err := applyOrderApprovalTx(tx, &order, &prod, params.ProviderPaymentID, now); err != nil {
+			if err := applyOrderApprovalTx(tx, order, &prod, params.ProviderPaymentID, now); err != nil {
 				return err
 			}
 		case entities.PaymentStatusRefunded, entities.PaymentStatusCancelled:
-			if err := applyOrderRevocationTx(tx, &order, &prod, params.Status, now); err != nil {
+			if err := applyOrderRevocationTx(tx, order, &prod, params.Status, now); err != nil {
 				return err
 			}
 		case entities.PaymentStatusFailed:
 			if order.Status == entities.PaymentStatusPending {
-				if err := tx.Model(&order).Updates(map[string]any{
+				if err := tx.Model(order).Updates(map[string]any{
 					"status":     entities.PaymentStatusFailed,
 					"updated_at": now,
 				}).Error; err != nil {
@@ -110,24 +92,7 @@ func (r *MySQLBillingRepository) ProcessPaymentWebhook(ctx context.Context, para
 			}
 		}
 
-		if errors.Is(evtErr, gorm.ErrRecordNotFound) {
-			rawPayload := strings.TrimSpace(params.RawPayload)
-			if rawPayload == "" {
-				rawPayload = "{}"
-			}
-			evt := entities.PaymentEvent{
-				ID:              uuid.NewString(),
-				Provider:        provider,
-				ProviderEventID: params.ProviderEventID,
-				EventType:       params.EventType,
-				Payload:         rawPayload,
-				ProcessedAt:     &now,
-				CreatedAt:       now,
-			}
-			if err := tx.Create(&evt).Error; err != nil {
-				return err
-			}
-		} else if err := tx.Model(&existingEvt).Update("processed_at", &now).Error; err != nil {
+		if err := recordPaymentEventTx(tx, existingEvt, evtErr, provider, params.ProviderEventID, params.EventType, params.RawPayload, now); err != nil {
 			return err
 		}
 
@@ -144,7 +109,74 @@ func (r *MySQLBillingRepository) ProcessPaymentWebhook(ctx context.Context, para
 	return &out, nil
 }
 
+func lockPaymentEventTx(tx *gorm.DB, providerEventID, orderID string, status entities.PaymentStatus) (entities.PaymentEvent, error, *WebhookProcessResult, error) {
+	var existingEvt entities.PaymentEvent
+	evtErr := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("provider_event_id = ?", providerEventID).
+		First(&existingEvt).Error
+	if evtErr == nil && existingEvt.ProcessedAt != nil {
+		return existingEvt, evtErr, &WebhookProcessResult{
+			AlreadyProcessed: true,
+			OrderID:          orderID,
+			Status:           status,
+		}, nil
+	}
+	if evtErr != nil && !errors.Is(evtErr, gorm.ErrRecordNotFound) {
+		return existingEvt, evtErr, nil, evtErr
+	}
+	return existingEvt, evtErr, nil, nil
+}
+
+func lockOrderForUpdateTx(tx *gorm.DB, orderID, checkoutID string) (*entities.Order, error) {
+	var order entities.Order
+	orderQuery := tx.Clauses(clause.Locking{Strength: "UPDATE"})
+	switch {
+	case strings.TrimSpace(orderID) != "":
+		orderQuery = orderQuery.Where("id = ?", strings.TrimSpace(orderID))
+	case strings.TrimSpace(checkoutID) != "":
+		orderQuery = orderQuery.Where("provider_checkout_id = ?", strings.TrimSpace(checkoutID))
+	default:
+		return nil, ErrOrderNotFound
+	}
+	if err := orderQuery.First(&order).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrOrderNotFound
+		}
+		return nil, err
+	}
+	return &order, nil
+}
+
+func recordPaymentEventTx(tx *gorm.DB, existingEvt entities.PaymentEvent, evtErr error, provider, providerEventID, eventType, rawPayload string, now time.Time) error {
+	if errors.Is(evtErr, gorm.ErrRecordNotFound) {
+		payload := strings.TrimSpace(rawPayload)
+		if payload == "" {
+			payload = "{}"
+		}
+		evt := entities.PaymentEvent{
+			ID:              uuid.NewString(),
+			Provider:        provider,
+			ProviderEventID: providerEventID,
+			EventType:       eventType,
+			Payload:         payload,
+			ProcessedAt:     &now,
+			CreatedAt:       now,
+		}
+		return tx.Create(&evt).Error
+	}
+	return tx.Model(&existingEvt).Update("processed_at", &now).Error
+}
+
 func applyOrderApprovalTx(tx *gorm.DB, order *entities.Order, prod *entities.Product, paymentID string, now time.Time) error {
+	var endsAt *time.Time
+	if prod.ProductType == entities.ProductTypeMonthlySubscription {
+		end := now.Add(30 * 24 * time.Hour)
+		endsAt = &end
+	}
+	return approveOrderWithPeriodTx(tx, order, prod, paymentID, endsAt, false, now)
+}
+
+func approveOrderWithPeriodTx(tx *gorm.DB, order *entities.Order, prod *entities.Product, paymentID string, endsAt *time.Time, updateExistingEnd bool, now time.Time) error {
 	wasApproved := order.Status == entities.PaymentStatusApproved
 	updates := map[string]any{
 		"status":     entities.PaymentStatusApproved,
@@ -160,12 +192,17 @@ func applyOrderApprovalTx(tx *gorm.DB, order *entities.Order, prod *entities.Pro
 	}
 	order.Status = entities.PaymentStatusApproved
 	if wasApproved {
+		if updateExistingEnd && endsAt != nil {
+			if err := tx.Model(&entities.UserEntitlement{}).
+				Where("order_id = ? AND is_active = ?", order.ID, true).
+				Update("ends_at", endsAt).Error; err != nil {
+				return err
+			}
+			return tx.Model(&entities.User{}).
+				Where("id = ? AND access_tier = ?", order.UserID, entities.AccessTierFree).
+				Updates(map[string]any{"access_tier": entities.AccessTierSubscription, "updated_at": now}).Error
+		}
 		return nil
-	}
-	var endsAt *time.Time
-	if prod.ProductType == entities.ProductTypeMonthlySubscription {
-		end := now.Add(30 * 24 * time.Hour)
-		endsAt = &end
 	}
 	ent := entities.UserEntitlement{
 		ID:              uuid.NewString(),
@@ -258,9 +295,18 @@ func normalizeProvider(provider string) string {
 	switch strings.ToLower(strings.TrimSpace(provider)) {
 	case "stripe":
 		return "stripe"
+	case "paypal":
+		return "paypal"
 	default:
 		return "mercadopago"
 	}
+}
+
+func expectedCurrencyForProvider(provider string) string {
+	if normalizeProvider(provider) == "paypal" {
+		return entities.CurrencyUSD
+	}
+	return entities.CurrencyPEN
 }
 
 func lockActiveStudent(tx *gorm.DB, userID string) error {
@@ -278,6 +324,10 @@ func lockActiveStudent(tx *gorm.DB, userID string) error {
 }
 
 func findOrUpsertProductTx(tx *gorm.DB, courseID *string, name string, pType entities.ProductType, provider string, priceCents int, tier entities.AccessTier) (*entities.Product, error) {
+	return findOrUpsertProductTxWithCurrency(tx, courseID, name, pType, provider, priceCents, entities.CurrencyPEN, tier)
+}
+
+func findOrUpsertProductTxWithCurrency(tx *gorm.DB, courseID *string, name string, pType entities.ProductType, provider string, priceCents int, currency string, tier entities.AccessTier) (*entities.Product, error) {
 	var prod entities.Product
 	query := tx.Where("product_type = ? AND provider = ?", pType, provider)
 	if courseID != nil {
@@ -287,12 +337,12 @@ func findOrUpsertProductTx(tx *gorm.DB, courseID *string, name string, pType ent
 	}
 	err := query.First(&prod).Error
 	if err == nil {
-		if prod.PriceCents != priceCents || prod.Currency != entities.CurrencyPEN {
-			if err := tx.Model(&prod).Updates(map[string]any{"price_cents": priceCents, "currency": entities.CurrencyPEN}).Error; err != nil {
+		if prod.PriceCents != priceCents || prod.Currency != currency {
+			if err := tx.Model(&prod).Updates(map[string]any{"price_cents": priceCents, "currency": currency}).Error; err != nil {
 				return nil, err
 			}
 			prod.PriceCents = priceCents
-			prod.Currency = entities.CurrencyPEN
+			prod.Currency = currency
 		}
 		return &prod, nil
 	}
@@ -306,7 +356,7 @@ func findOrUpsertProductTx(tx *gorm.DB, courseID *string, name string, pType ent
 		ProductType: pType,
 		Provider:    provider,
 		PriceCents:  priceCents,
-		Currency:    entities.CurrencyPEN,
+		Currency:    currency,
 		AccessTier:  tier,
 		IsActive:    true,
 		CreatedAt:   time.Now().UTC(),
@@ -318,6 +368,10 @@ func findOrUpsertProductTx(tx *gorm.DB, courseID *string, name string, pType ent
 }
 
 func newPendingOrder(userID, productID, provider string, amountCents int, idempotencyKey string) entities.Order {
+	return newPendingOrderWithCurrency(userID, productID, provider, amountCents, entities.CurrencyPEN, idempotencyKey)
+}
+
+func newPendingOrderWithCurrency(userID, productID, provider string, amountCents int, currency, idempotencyKey string) entities.Order {
 	now := time.Now().UTC()
 	var keyPtr *string
 	if idempotencyKey != "" {
@@ -330,7 +384,7 @@ func newPendingOrder(userID, productID, provider string, amountCents int, idempo
 		ProductID:      productID,
 		Provider:       provider,
 		AmountCents:    amountCents,
-		Currency:       entities.CurrencyPEN,
+		Currency:       currency,
 		Status:         entities.PaymentStatusPending,
 		IdempotencyKey: keyPtr,
 		CreatedAt:      now,

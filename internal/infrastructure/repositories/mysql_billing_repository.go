@@ -41,10 +41,17 @@ type WebhookProcessResult struct {
 	Status           entities.PaymentStatus
 }
 
+type StudentSubscriptionDetail struct {
+	Status            string     `json:"status"`
+	CurrentPeriodEnd  *time.Time `json:"current_period_end,omitempty"`
+	CancelAtPeriodEnd bool       `json:"cancel_at_period_end"`
+}
+
 type StudentEntitlementSummary struct {
-	HasActiveSubscription bool     `json:"has_active_subscription"`
-	Currency              string   `json:"currency"`
-	CourseIDs             []string `json:"course_ids"`
+	HasActiveSubscription bool                       `json:"has_active_subscription"`
+	Currency              string                     `json:"currency"`
+	CourseIDs             []string                   `json:"course_ids"`
+	Subscription          *StudentSubscriptionDetail `json:"subscription,omitempty"`
 }
 
 type AdminMonetizationCourseRow struct {
@@ -122,10 +129,25 @@ func (r *MySQLBillingRepository) ListStudentEntitlements(ctx context.Context, us
 	if ids == nil {
 		ids = []string{}
 	}
+	var subDetail *StudentSubscriptionDetail
+	if sub {
+		var latest entities.Subscription
+		if qErr := r.db.WithContext(ctx).
+			Where("user_id = ? AND status IN ?", userID, []string{"active", "trialing"}).
+			Order("updated_at DESC").
+			First(&latest).Error; qErr == nil {
+			subDetail = &StudentSubscriptionDetail{
+				Status:            latest.Status,
+				CurrentPeriodEnd:  latest.CurrentPeriodEnd,
+				CancelAtPeriodEnd: latest.CancelAtPeriodEnd,
+			}
+		}
+	}
 	return &StudentEntitlementSummary{
 		HasActiveSubscription: sub,
 		Currency:              entities.CurrencyPEN,
 		CourseIDs:             ids,
+		Subscription:          subDetail,
 	}, nil
 }
 
@@ -187,6 +209,7 @@ func (r *MySQLBillingRepository) CreateSubscriptionOrder(ctx context.Context, us
 		return nil, ErrCourseNotPurchasableReal
 	}
 	provider = normalizeProvider(provider)
+	currency := expectedCurrencyForProvider(provider)
 	key := strings.TrimSpace(idempotencyKey)
 	var out entities.Order
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -198,7 +221,7 @@ func (r *MySQLBillingRepository) CreateSubscriptionOrder(ctx context.Context, us
 			err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Preload("Product").Where("user_id = ? AND idempotency_key = ?", userID, key).First(&existing).Error
 			if err == nil {
 				if existing.Product == nil || existing.Product.ProductType != entities.ProductTypeMonthlySubscription ||
-					!strings.EqualFold(existing.Provider, provider) || existing.AmountCents != priceCents {
+					!strings.EqualFold(existing.Provider, provider) || existing.AmountCents != priceCents || !strings.EqualFold(existing.Currency, currency) {
 					return ErrBillingIdempotencyConflict
 				}
 				out = existing
@@ -208,11 +231,11 @@ func (r *MySQLBillingRepository) CreateSubscriptionOrder(ctx context.Context, us
 				return err
 			}
 		}
-		prod, err := findOrUpsertProductTx(tx, nil, "Suscripción mensual WordTap", entities.ProductTypeMonthlySubscription, provider, priceCents, entities.AccessTierSubscription)
+		prod, err := findOrUpsertProductTxWithCurrency(tx, nil, "Suscripción mensual WordTap", entities.ProductTypeMonthlySubscription, provider, priceCents, currency, entities.AccessTierSubscription)
 		if err != nil {
 			return err
 		}
-		out = newPendingOrder(userID, prod.ID, provider, priceCents, key)
+		out = newPendingOrderWithCurrency(userID, prod.ID, provider, priceCents, currency, key)
 		return tx.Create(&out).Error
 	})
 	if err != nil {
