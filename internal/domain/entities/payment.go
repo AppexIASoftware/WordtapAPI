@@ -7,6 +7,10 @@ import (
 	"gorm.io/gorm"
 )
 
+const (
+	CurrencyUSD = "USD"
+)
+
 // ProductType define el tipo de cobro (one_time_course o monthly_subscription).
 type ProductType string
 

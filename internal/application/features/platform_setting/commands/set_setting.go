@@ -37,15 +37,17 @@ var allowedPlatformSettingKeys = map[string]bool{
 }
 
 type monetizationPlansPayload struct {
-	SubPrice      float64                      `json:"subPrice"`
-	TrialDays     int                          `json:"trialDays"`
-	FreeLives     int                          `json:"freeLives"`
-	CourseMin     float64                      `json:"courseMin"`
-	CourseMax     float64                      `json:"courseMax"`
-	TeacherSplit  int                          `json:"teacherSplit"`
-	PlatformSplit int                          `json:"platformSplit"`
-	Currency      string                       `json:"currency,omitempty"`
-	Gateways      map[string]map[string]string `json:"gateways,omitempty"`
+	SubPrice        float64                      `json:"subPrice"`
+	SubPriceUsd     float64                      `json:"subPriceUsd,omitempty"`
+	ExchangeRatePen float64                      `json:"exchangeRatePen,omitempty"`
+	TrialDays       int                          `json:"trialDays"`
+	FreeLives       int                          `json:"freeLives"`
+	CourseMin       float64                      `json:"courseMin"`
+	CourseMax       float64                      `json:"courseMax"`
+	TeacherSplit    int                          `json:"teacherSplit"`
+	PlatformSplit   int                          `json:"platformSplit"`
+	Currency        string                       `json:"currency,omitempty"`
+	Gateways        map[string]map[string]string `json:"gateways,omitempty"`
 }
 
 type monetizationAdMobPayload struct {
@@ -124,6 +126,14 @@ func (h *SetPlatformSettingHandler) Handle(ctx context.Context, cmd SetPlatformS
 		maxCents, okMax := priceToCentsBounded(cfg.CourseMax, minSettingPriceCents, maxSettingPriceCents)
 		if !okSub || !okMin || !okMax || maxCents < minCents || subCents <= 0 {
 			return apperrors.New("Los precios de suscripción y límites de curso en Soles deben ser válidos.")
+		}
+		if cfg.SubPriceUsd != 0 {
+			if _, okUsd := priceToCentsBounded(cfg.SubPriceUsd, minSettingPriceCents, maxSettingPriceCents); !okUsd {
+				return apperrors.New("El precio de suscripción en USD debe ser válido.")
+			}
+		}
+		if cfg.ExchangeRatePen != 0 && (math.IsNaN(cfg.ExchangeRatePen) || math.IsInf(cfg.ExchangeRatePen, 0) || cfg.ExchangeRatePen < 0.5 || cfg.ExchangeRatePen > 50) {
+			return apperrors.New("El tipo de cambio referencial PEN/USD debe estar entre 0.50 y 50.00.")
 		}
 		if cfg.TeacherSplit < 0 || cfg.PlatformSplit < 0 || cfg.TeacherSplit+cfg.PlatformSplit != 100 {
 			return apperrors.New("La distribución entre docente y plataforma debe sumar exactamente 100%.")

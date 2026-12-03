@@ -98,4 +98,21 @@ func TestSetPlatformSetting_MonetizationValidationAndPENNormalization(t *testing
 			t.Fatal("expected error for non-positive course_min_price_pen")
 		}
 	})
+
+	t.Run("validates optional exchangeRatePen and subPriceUsd while keeping PEN", func(t *testing.T) {
+		valid := `{"subPrice":29.9,"subPriceUsd":7.99,"exchangeRatePen":3.74,"trialDays":7,"freeLives":5,"courseMin":20,"courseMax":100,"teacherSplit":70,"platformSplit":30}`
+		if err := handler.Handle(context.Background(), SetPlatformSettingCommand{
+			Key:   SettingKeyMonetizationPlans,
+			Value: valid,
+		}); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		badFx := `{"subPrice":29.9,"exchangeRatePen":0.1,"courseMin":20,"courseMax":100,"teacherSplit":70,"platformSplit":30}`
+		if err := handler.Handle(context.Background(), SetPlatformSettingCommand{
+			Key:   SettingKeyMonetizationPlans,
+			Value: badFx,
+		}); err == nil {
+			t.Fatal("expected error for invalid exchangeRatePen")
+		}
+	})
 }
