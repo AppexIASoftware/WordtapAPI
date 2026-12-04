@@ -82,11 +82,12 @@ func (w *ClassroomAutoReinforceWorker) RunOnce(ctx context.Context, nowUTC time.
 			terms = terms[:6]
 		}
 		res, err := w.handler.Handle(ctx, ReinforceStudentTermsCommand{
-			StudentIDs: cls.StudentIDs,
-			Terms:      terms,
-			Title:      fmt.Sprintf("Repaso Automático — %s", cls.Name),
-			Message:    fmt.Sprintf("Tu aula detectó %d término(s) críticos para reforzar hoy.", len(terms)),
-			ActionURL:  BuildDailyReviewActionURL(cls.GameKey),
+			StudentIDs:   cls.StudentIDs,
+			Terms:        terms,
+			Title:        fmt.Sprintf("Repaso Automático — %s", cls.Name),
+			Message:      fmt.Sprintf("Tu aula detectó %d término(s) críticos para reforzar hoy.", len(terms)),
+			ActionURL:    BuildDailyReviewActionURL(cls.GameKey),
+			Personalized: true,
 		})
 		if err != nil {
 			continue

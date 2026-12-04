@@ -28,16 +28,18 @@ type ReinforceTermInput struct {
 
 // ReinforceStudentTermsCommand schedules selected terms for immediate SM-2 review and notifies students.
 type ReinforceStudentTermsCommand struct {
-	StudentIDs []string
-	Terms      []ReinforceTermInput
-	Title      string
-	Message    string
-	ActionURL  string
+	StudentIDs   []string
+	Terms        []ReinforceTermInput
+	Title        string
+	Message      string
+	ActionURL    string
+	Personalized bool
 }
 
 // ReinforceStudentTermsResult summarizes scheduled terms and delivered notifications.
 type ReinforceStudentTermsResult struct {
 	StudentsAffected int `json:"students_affected"`
+	StudentsSkipped  int `json:"students_skipped,omitempty"`
 	TermsScheduled   int `json:"terms_scheduled"`
 	DevicesNotified  int `json:"devices_notified"`
 }
@@ -45,6 +47,11 @@ type ReinforceStudentTermsResult struct {
 // ReinforceStore persists immediate SM-2 review scheduling for one or more students.
 type ReinforceStore interface {
 	ScheduleTermsForStudents(ctx context.Context, studentIDs []string, terms []ReinforceTermInput, nowUTC time.Time) (int, error)
+}
+
+// PersonalizedReinforceStore restricts reinforcement to terms each student already practiced and still needs.
+type PersonalizedReinforceStore interface {
+	ScheduleExistingTermsPerStudent(ctx context.Context, studentIDs []string, terms []ReinforceTermInput, nowUTC time.Time) (map[string][]ReinforceTermInput, error)
 }
 
 // ReinforceStudentTermsHandler orchestrates SM-2 term scheduling, inbox notifications, and push alerts.
@@ -92,7 +99,37 @@ func (h *ReinforceStudentTermsHandler) Handle(ctx context.Context, cmd Reinforce
 
 	now := time.Now().UTC()
 	scheduledCount := 0
-	if h.store != nil {
+	studentsSkipped := 0
+	var perStudentTerms map[string][]ReinforceTermInput
+
+	if cmd.Personalized {
+		if pStore, ok := h.store.(PersonalizedReinforceStore); ok {
+			var err error
+			perStudentTerms, err = pStore.ScheduleExistingTermsPerStudent(ctx, studentIDs, validTerms, now)
+			if err != nil {
+				return nil, fmt.Errorf("failed to schedule personalized reinforcement terms: %w", err)
+			}
+			matchedIDs := make([]string, 0, len(studentIDs))
+			for _, sid := range studentIDs {
+				if termsForStudent := perStudentTerms[sid]; len(termsForStudent) > 0 {
+					matchedIDs = append(matchedIDs, sid)
+					scheduledCount += len(termsForStudent)
+				}
+			}
+			studentsSkipped = len(studentIDs) - len(matchedIDs)
+			studentIDs = matchedIDs
+			if len(studentIDs) == 0 {
+				return &ReinforceStudentTermsResult{
+					StudentsAffected: 0,
+					StudentsSkipped:  studentsSkipped,
+					TermsScheduled:   0,
+					DevicesNotified:  0,
+				}, nil
+			}
+		}
+	}
+
+	if perStudentTerms == nil && h.store != nil {
 		var err error
 		scheduledCount, err = h.store.ScheduleTermsForStudents(ctx, studentIDs, validTerms, now)
 		if err != nil {
@@ -104,26 +141,37 @@ func (h *ReinforceStudentTermsHandler) Handle(ctx context.Context, cmd Reinforce
 	if title == "" {
 		title = "Refuerzo recomendado listo para hoy"
 	}
-	body := strings.TrimSpace(cmd.Message)
-	if body == "" {
-		body = fmt.Sprintf("Se programaron %d término(s) clave en tu repaso diario.", len(validTerms))
+	customBody := strings.TrimSpace(cmd.Message)
+	baseActionURL := strings.TrimSpace(cmd.ActionURL)
+	if !strings.HasPrefix(baseActionURL, "/") {
+		baseActionURL = "/daily-review"
 	}
-	actionURL := strings.TrimSpace(cmd.ActionURL)
-	if !strings.HasPrefix(actionURL, "/") {
-		actionURL = "/daily-review"
+
+	termsForUser := func(uid string) []ReinforceTermInput {
+		if perStudentTerms != nil {
+			return perStudentTerms[uid]
+		}
+		return validTerms
 	}
-	actionURL = appendReinforcedItemIDs(actionURL, validTerms)
+	bodyForCount := func(n int) string {
+		if customBody != "" {
+			return customBody
+		}
+		return fmt.Sprintf("Se programaron %d término(s) clave en tu repaso diario.", n)
+	}
 
 	if h.inboxRepo != nil {
 		notifications := make([]entities.Notification, len(studentIDs))
 		for i, uid := range studentIDs {
+			uTerms := termsForUser(uid)
+			uActionURL := appendReinforcedItemIDs(baseActionURL, uTerms)
 			notifications[i] = entities.Notification{
 				ID:               uuid.NewString(),
 				UserID:           uid,
 				NotificationType: entities.NotificationTypeReminder,
 				Title:            title,
-				Body:             body,
-				ActionURL:        &actionURL,
+				Body:             bodyForCount(len(uTerms)),
+				ActionURL:        &uActionURL,
 				SentAt:           &now,
 				CreatedAt:        now,
 			}
@@ -135,29 +183,46 @@ func (h *ReinforceStudentTermsHandler) Handle(ctx context.Context, cmd Reinforce
 
 	devicesNotified := 0
 	if h.pushSender != nil && h.deviceRepo != nil {
-		tokens := collectUniqueDeviceTokens(ctx, h.deviceRepo, studentIDs)
-		if len(tokens) > 0 {
-			data := map[string]string{
-				"type":       string(entities.NotificationTypeReminder),
-				"action_url": actionURL,
+		if perStudentTerms != nil {
+			for _, uid := range studentIDs {
+				uTerms := termsForUser(uid)
+				devicesNotified += h.dispatchPushBatch(ctx, []string{uid}, title, bodyForCount(len(uTerms)), appendReinforcedItemIDs(baseActionURL, uTerms))
 			}
-			jobs := make([]pushDispatchJob, len(tokens))
-			for i, tok := range tokens {
-				jobs[i] = pushDispatchJob{
-					token: tok,
-					title: title,
-					body:  body,
-				}
-			}
-			devicesNotified = runPushJobPool(ctx, h.pushSender, jobs, data)
+		} else {
+			devicesNotified = h.dispatchPushBatch(ctx, studentIDs, title, bodyForCount(len(validTerms)), appendReinforcedItemIDs(baseActionURL, validTerms))
 		}
 	}
 
 	return &ReinforceStudentTermsResult{
 		StudentsAffected: len(studentIDs),
+		StudentsSkipped:  studentsSkipped,
 		TermsScheduled:   scheduledCount,
 		DevicesNotified:  devicesNotified,
 	}, nil
+}
+
+func (h *ReinforceStudentTermsHandler) dispatchPushBatch(
+	ctx context.Context,
+	userIDs []string,
+	title, body, actionURL string,
+) int {
+	tokens := collectUniqueDeviceTokens(ctx, h.deviceRepo, userIDs)
+	if len(tokens) == 0 {
+		return 0
+	}
+	data := map[string]string{
+		"type":       string(entities.NotificationTypeReminder),
+		"action_url": actionURL,
+	}
+	jobs := make([]pushDispatchJob, len(tokens))
+	for i, tok := range tokens {
+		jobs[i] = pushDispatchJob{
+			token: tok,
+			title: title,
+			body:  body,
+		}
+	}
+	return runPushJobPool(ctx, h.pushSender, jobs, data)
 }
 
 func collectUniqueDeviceTokens(ctx context.Context, deviceRepo domainRepo.DeviceRepository, userIDs []string) []string {

@@ -52,3 +52,47 @@ func TestReinforceStudentTermsHandler(t *testing.T) {
 		t.Fatalf("expected custom archetype + items action_url, got %v", got)
 	}
 }
+
+type stubPersonalizedReinforceStore struct {
+	stubReinforceStore
+	perStudent map[string][]ReinforceTermInput
+}
+
+func (s *stubPersonalizedReinforceStore) ScheduleExistingTermsPerStudent(
+	_ context.Context,
+	_ []string,
+	_ []ReinforceTermInput,
+	_ time.Time,
+) (map[string][]ReinforceTermInput, error) {
+	return s.perStudent, nil
+}
+
+func TestReinforceStudentTermsHandler_PersonalizedSkipsUnneededAndSplitsItems(t *testing.T) {
+	store := &stubPersonalizedReinforceStore{
+		perStudent: map[string][]ReinforceTermInput{
+			"stu-a": {{ItemID: "cb-1", ItemKind: "content_bank"}},
+			// stu-b has 0 eligible terms and must be skipped.
+		},
+	}
+	inboxRepo := &stubInboxForWorker{}
+	pushSender := &stubPushForWorker{}
+	h := NewReinforceStudentTermsHandler(store, inboxRepo, &stubDeviceForWorker{tokens: []string{"tok-a"}}, pushSender)
+
+	res, err := h.Handle(context.Background(), ReinforceStudentTermsCommand{
+		StudentIDs:   []string{"stu-a", "stu-b"},
+		Terms:        []ReinforceTermInput{{ItemID: "cb-1"}, {ItemID: "cb-2"}},
+		Personalized: true,
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if res.StudentsAffected != 1 || res.StudentsSkipped != 1 || res.TermsScheduled != 1 {
+		t.Fatalf("expected 1 affected, 1 skipped, 1 scheduled; got %+v", res)
+	}
+	if len(inboxRepo.items) != 1 || inboxRepo.items[0].UserID != "stu-a" {
+		t.Fatalf("expected only stu-a notification, got %+v", inboxRepo.items)
+	}
+	if inboxRepo.items[0].ActionURL == nil || *inboxRepo.items[0].ActionURL != "/daily-review?items=cb-1" {
+		t.Fatalf("expected stu-a-only items URL, got %v", inboxRepo.items[0].ActionURL)
+	}
+}

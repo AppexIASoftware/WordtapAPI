@@ -111,11 +111,12 @@ func (r *ReinforcementRouter) ReinforceClassroom(c *echo.Context) error {
 	actionURL := notificationdispatch.BuildDailyReviewActionURL(req.GameKey)
 
 	res, err := r.reinforceHandler.Handle(c.Request().Context(), notificationdispatch.ReinforceStudentTermsCommand{
-		StudentIDs: studentIDs,
-		Terms:      req.Terms,
-		Title:      title,
-		Message:    message,
-		ActionURL:  actionURL,
+		StudentIDs:   studentIDs,
+		Terms:        req.Terms,
+		Title:        title,
+		Message:      message,
+		ActionURL:    actionURL,
+		Personalized: true,
 	})
 	if err != nil {
 		return response.Fail(c, http.StatusBadRequest, err.Error())

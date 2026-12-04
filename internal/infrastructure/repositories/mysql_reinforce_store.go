@@ -40,42 +40,16 @@ func (s *MySQLReinforceStore) ScheduleTermsForStudents(
 		return 0, nil
 	}
 
-	uniqueStudents := make([]string, 0, len(studentIDs))
-	seenStudents := make(map[string]struct{}, len(studentIDs))
-	for _, raw := range studentIDs {
-		sid := strings.TrimSpace(raw)
-		if sid == "" {
-			continue
-		}
-		if _, exists := seenStudents[sid]; !exists {
-			seenStudents[sid] = struct{}{}
-			uniqueStudents = append(uniqueStudents, sid)
-		}
-	}
+	uniqueStudents := dedupeTrimmedIDs(studentIDs)
 	if len(uniqueStudents) == 0 {
 		return 0, nil
 	}
 
-	var cbIDs, vocabIDs []string
-	for _, ref := range resolved {
-		if ref.ItemKind == domainRepo.VocabularyItemKindCatalog {
-			vocabIDs = append(vocabIDs, ref.ItemID)
-		} else {
-			cbIDs = append(cbIDs, ref.ItemID)
-		}
-	}
+	cbIDs, vocabIDs := splitResolvedTermIDs(resolved)
 
 	scheduled := 0
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		q := tx.Where("user_id IN ?", uniqueStudents)
-		switch {
-		case len(cbIDs) > 0 && len(vocabIDs) > 0:
-			q = q.Where("(content_bank_item_id IN ? OR vocabulary_item_id IN ?)", cbIDs, vocabIDs)
-		case len(cbIDs) > 0:
-			q = q.Where("content_bank_item_id IN ?", cbIDs)
-		default:
-			q = q.Where("vocabulary_item_id IN ?", vocabIDs)
-		}
+		q := applyReinforceItemFilter(tx.Where("user_id IN ?", uniqueStudents), cbIDs, vocabIDs)
 
 		var existingRows []entities.UserVocabulary
 		if err := q.Find(&existingRows).Error; err != nil {
@@ -84,10 +58,8 @@ func (s *MySQLReinforceStore) ScheduleTermsForStudents(
 
 		existingMap := make(map[string]entities.UserVocabulary, len(existingRows))
 		for _, row := range existingRows {
-			if row.ContentBankItemID != nil && *row.ContentBankItemID != "" {
-				existingMap[row.UserID+"|"+domainRepo.VocabularyItemKindContentBank+"|"+*row.ContentBankItemID] = row
-			} else if row.VocabularyItemID != nil && *row.VocabularyItemID != "" {
-				existingMap[row.UserID+"|"+domainRepo.VocabularyItemKindCatalog+"|"+*row.VocabularyItemID] = row
+			if itemID, itemKind, ok := extractUserVocabItemRef(row); ok {
+				existingMap[row.UserID+"|"+itemKind+"|"+itemID] = row
 			}
 		}
 
@@ -123,22 +95,8 @@ func (s *MySQLReinforceStore) ScheduleTermsForStudents(
 			}
 		}
 
-		if len(updateIDs) > 0 {
-			if err := tx.Model(&entities.UserVocabulary{}).
-				Where("id IN ?", updateIDs).
-				Updates(map[string]any{
-					"is_difficult":     true,
-					"next_review_date": nowUTC,
-				}).Error; err != nil {
-				return err
-			}
-		}
-		if len(fixEaseIDs) > 0 {
-			if err := tx.Model(&entities.UserVocabulary{}).
-				Where("id IN ?", fixEaseIDs).
-				Update("ease_factor", 2.50).Error; err != nil {
-				return err
-			}
+		if err := markReinforceRowsDue(tx, updateIDs, fixEaseIDs, nowUTC); err != nil {
+			return err
 		}
 		if len(toCreate) > 0 {
 			if err := tx.CreateInBatches(&toCreate, 100).Error; err != nil {
@@ -153,6 +111,181 @@ func (s *MySQLReinforceStore) ScheduleTermsForStudents(
 		return 0, err
 	}
 	return scheduled, nil
+}
+
+// ScheduleExistingTermsPerStudent updates only pre-existing practiced SM-2 rows (times_seen > 0,
+// non-mastered, needing review/reinforcement) in accessible courses per student, never creating new rows.
+func (s *MySQLReinforceStore) ScheduleExistingTermsPerStudent(
+	ctx context.Context,
+	studentIDs []string,
+	terms []notificationdispatch.ReinforceTermInput,
+	nowUTC time.Time,
+) (map[string][]notificationdispatch.ReinforceTermInput, error) {
+	out := make(map[string][]notificationdispatch.ReinforceTermInput)
+	resolved := s.resolveTermsBatch(ctx, terms)
+	if len(resolved) == 0 {
+		return out, nil
+	}
+
+	uniqueStudents := dedupeTrimmedIDs(studentIDs)
+	if len(uniqueStudents) == 0 {
+		return out, nil
+	}
+
+	cbIDs, vocabIDs := splitResolvedTermIDs(resolved)
+
+	itemCourses, err := loadItemLinkedCourseIDs(ctx, s.db, cbIDs, vocabIDs)
+	if err != nil {
+		return nil, err
+	}
+	accessibleByStudent, err := loadAccessibleCoursesByStudent(ctx, s.db, uniqueStudents, collectUniqueLinkedCourses(itemCourses), nowUTC)
+	if err != nil {
+		return nil, err
+	}
+
+	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		q := applyReinforceItemFilter(
+			tx.Where("user_id IN ? AND times_seen > 0", uniqueStudents).
+				Where("NOT (repetition_number >= 3 AND interval_days >= 7)").
+				Where("(is_difficult = ? OR ease_factor < ? OR times_seen > times_correct OR next_review_date IS NULL OR next_review_date <= ?)", true, 2.3, nowUTC),
+			cbIDs, vocabIDs,
+		)
+
+		var rows []entities.UserVocabulary
+		if err := q.Find(&rows).Error; err != nil {
+			return err
+		}
+
+		updateIDs := make([]string, 0, len(rows))
+		fixEaseIDs := make([]string, 0)
+		seenStudentItem := make(map[string]struct{}, len(rows))
+		for _, row := range rows {
+			itemID, itemKind, ok := extractUserVocabItemRef(row)
+			if !ok {
+				continue
+			}
+
+			key := itemKind + ":" + itemID
+			if !studentHasItemAccess(accessibleByStudent[row.UserID], itemCourses[key]) {
+				continue
+			}
+
+			updateIDs = append(updateIDs, row.ID)
+			if row.EaseFactor <= 0 {
+				fixEaseIDs = append(fixEaseIDs, row.ID)
+			}
+			dedupKey := row.UserID + "|" + key
+			if _, exists := seenStudentItem[dedupKey]; !exists {
+				seenStudentItem[dedupKey] = struct{}{}
+				out[row.UserID] = append(out[row.UserID], notificationdispatch.ReinforceTermInput{
+					ItemID:   itemID,
+					ItemKind: itemKind,
+				})
+			}
+		}
+
+		return markReinforceRowsDue(tx, updateIDs, fixEaseIDs, nowUTC)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func dedupeTrimmedIDs(ids []string) []string {
+	out := make([]string, 0, len(ids))
+	seen := make(map[string]struct{}, len(ids))
+	for _, raw := range ids {
+		id := strings.TrimSpace(raw)
+		if id == "" {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		out = append(out, id)
+	}
+	return out
+}
+
+func splitResolvedTermIDs(resolved []resolvedTermRef) (cbIDs, vocabIDs []string) {
+	for _, ref := range resolved {
+		if ref.ItemKind == domainRepo.VocabularyItemKindCatalog {
+			vocabIDs = append(vocabIDs, ref.ItemID)
+		} else {
+			cbIDs = append(cbIDs, ref.ItemID)
+		}
+	}
+	return cbIDs, vocabIDs
+}
+
+func applyReinforceItemFilter(q *gorm.DB, cbIDs, vocabIDs []string) *gorm.DB {
+	switch {
+	case len(cbIDs) > 0 && len(vocabIDs) > 0:
+		return q.Where("(content_bank_item_id IN ? OR vocabulary_item_id IN ?)", cbIDs, vocabIDs)
+	case len(cbIDs) > 0:
+		return q.Where("content_bank_item_id IN ?", cbIDs)
+	default:
+		return q.Where("vocabulary_item_id IN ?", vocabIDs)
+	}
+}
+
+func extractUserVocabItemRef(row entities.UserVocabulary) (itemID, itemKind string, ok bool) {
+	if row.ContentBankItemID != nil && *row.ContentBankItemID != "" {
+		return *row.ContentBankItemID, domainRepo.VocabularyItemKindContentBank, true
+	}
+	if row.VocabularyItemID != nil && *row.VocabularyItemID != "" {
+		return *row.VocabularyItemID, domainRepo.VocabularyItemKindCatalog, true
+	}
+	return "", "", false
+}
+
+func markReinforceRowsDue(tx *gorm.DB, updateIDs, fixEaseIDs []string, nowUTC time.Time) error {
+	if len(updateIDs) > 0 {
+		if err := tx.Model(&entities.UserVocabulary{}).
+			Where("id IN ?", updateIDs).
+			Updates(map[string]any{
+				"is_difficult":     true,
+				"next_review_date": nowUTC,
+			}).Error; err != nil {
+			return err
+		}
+	}
+	if len(fixEaseIDs) > 0 {
+		if err := tx.Model(&entities.UserVocabulary{}).
+			Where("id IN ?", fixEaseIDs).
+			Update("ease_factor", 2.50).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func collectUniqueLinkedCourses(itemCourses map[string][]string) []string {
+	set := make(map[string]struct{})
+	for _, cids := range itemCourses {
+		for _, cid := range cids {
+			set[cid] = struct{}{}
+		}
+	}
+	out := make([]string, 0, len(set))
+	for cid := range set {
+		out = append(out, cid)
+	}
+	return out
+}
+
+func studentHasItemAccess(allowed map[string]struct{}, linkedCourses []string) bool {
+	if len(linkedCourses) == 0 {
+		return true
+	}
+	for _, cid := range linkedCourses {
+		if _, ok := allowed[cid]; ok {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *MySQLReinforceStore) resolveTermsBatch(

@@ -160,11 +160,12 @@ func (r *StudentDetailRouter) ReinforceStudent(c *echo.Context) error {
 	}
 
 	res, err := r.reinforceHandler.Handle(c.Request().Context(), notificationdispatch.ReinforceStudentTermsCommand{
-		StudentIDs: []string{studentID},
-		Terms:      req.Terms,
-		Title:      req.Title,
-		Message:    req.Message,
-		ActionURL:  notificationdispatch.BuildDailyReviewActionURL(req.GameKey),
+		StudentIDs:   []string{studentID},
+		Terms:        req.Terms,
+		Title:        req.Title,
+		Message:      req.Message,
+		ActionURL:    notificationdispatch.BuildDailyReviewActionURL(req.GameKey),
+		Personalized: true,
 	})
 	if err != nil {
 		return response.Fail(c, http.StatusBadRequest, err.Error())
