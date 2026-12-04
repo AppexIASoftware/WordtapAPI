@@ -145,7 +145,7 @@ func (h *UpdateCourseHandler) Handle(ctx context.Context, cmd UpdateCourseComman
 	}
 
 	if cmd.PriceCents != nil && *cmd.PriceCents != course.PriceCents {
-		changed = append(changed, fmt.Sprintf("Precio: %d -> %d", course.PriceCents, *cmd.PriceCents))
+		changed = append(changed, fmt.Sprintf("Precio: S/ %.2f -> S/ %.2f", float64(course.PriceCents)/100.0, float64(*cmd.PriceCents)/100.0))
 		course.PriceCents = *cmd.PriceCents
 	}
 
