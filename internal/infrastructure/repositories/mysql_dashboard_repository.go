@@ -14,19 +14,12 @@ import (
 
 // MySQLDashboardRepository aggregates live metrics and recent activity from MySQL.
 type MySQLDashboardRepository struct {
-	db                *gorm.DB
-	simulationEnabled bool
+	db *gorm.DB
 }
 
 // NewMySQLDashboardRepository creates a MySQL-backed DashboardReader.
 func NewMySQLDashboardRepository(db *gorm.DB) *MySQLDashboardRepository {
 	return &MySQLDashboardRepository{db: db}
-}
-
-// WithSimulationEnabled enables counting simulated course purchases in teacher metrics during development.
-func (r *MySQLDashboardRepository) WithSimulationEnabled(enabled bool) *MySQLDashboardRepository {
-	r.simulationEnabled = enabled
-	return r
 }
 
 type roleCountRow struct {

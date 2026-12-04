@@ -218,4 +218,33 @@ func TestMySQLBillingRepository_CreateCourseOrderAndPayPalWebhooks(t *testing.T)
 			t.Fatalf("expected subscription cancellation to cancel subscriptions (%v) and revert user access_tier (%v)", cancelledSub, revertedUser)
 		}
 	})
+
+	t.Run("ApprovePayPalCourseOrder approves one-time course without subscription row", func(t *testing.T) {
+		state := &mockDBState{
+			onQuery: func(q string, _ []driver.Value) (queryResponse, bool) {
+				switch {
+				case strings.Contains(q, "`orders`"):
+					return queryResponse{
+						columns: []string{"id", "user_id", "product_id", "provider", "amount_cents", "currency", "status"},
+						rows:    [][]driver.Value{{"ord-c1", "stu-1", "prod-c1", "paypal", int64(2990), "PEN", "pending"}},
+					}, true
+				case strings.Contains(q, "`products`"):
+					return queryResponse{
+						columns: []string{"id", "course_id", "product_type"},
+						rows:    [][]driver.Value{{"prod-c1", "crs-1", "one_time_course"}},
+					}, true
+				}
+				return queryResponse{}, false
+			},
+		}
+		approved, err := NewMySQLBillingRepository(newLockingTestGormDB(t, state)).ApprovePayPalCourseOrder(context.Background(), "stu-1", "PP-ORD-1", "ord-c1", "CAP-1")
+		if err != nil || approved.Status != entities.PaymentStatusApproved {
+			t.Fatalf("expected approved course order, got %+v err=%v", approved, err)
+		}
+		for _, ex := range state.execs {
+			if strings.Contains(ex.sql, "INSERT INTO `subscriptions`") {
+				t.Fatalf("one_time_course approval must not write subscriptions table: %s", ex.sql)
+			}
+		}
+	})
 }

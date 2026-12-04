@@ -46,10 +46,33 @@ type PayPalWebhookHeaders struct {
 	TransmissionTS  string
 }
 
+type PayPalCreateOrderInput struct {
+	OrderID        string
+	CourseTitle    string
+	AmountUSDCents int
+	ReturnURL      string
+	CancelURL      string
+}
+
+type PayPalCreatedOrder struct {
+	PayPalOrderID string
+	ApprovalURL   string
+}
+
+type PayPalOrderDetails struct {
+	ID        string
+	Status    string
+	CustomID  string
+	CaptureID string
+}
+
 type PayPalClient interface {
 	IsConfigured() bool
 	CreateSubscription(ctx context.Context, input PayPalCreateSubscriptionInput) (*PayPalCreatedSubscription, error)
 	GetSubscription(ctx context.Context, subscriptionID string) (*PayPalSubscriptionDetails, error)
+	CreateOrder(ctx context.Context, input PayPalCreateOrderInput) (*PayPalCreatedOrder, error)
+	CaptureOrder(ctx context.Context, paypalOrderID string) (*PayPalOrderDetails, error)
+	GetOrder(ctx context.Context, paypalOrderID string) (*PayPalOrderDetails, error)
 	VerifyWebhookSignature(ctx context.Context, headers PayPalWebhookHeaders, rawBody []byte) (bool, error)
 }
 
@@ -88,11 +111,48 @@ func (c *HTTPPayPalClient) IsConfigured() bool {
 	return c != nil && c.clientID != "" && c.clientSecret != ""
 }
 
-func (c *HTTPPayPalClient) CreateSubscription(ctx context.Context, input PayPalCreateSubscriptionInput) (*PayPalCreatedSubscription, error) {
+type payPalLink struct {
+	Href string `json:"href"`
+	Rel  string `json:"rel"`
+}
+
+func (c *HTTPPayPalClient) requireToken(ctx context.Context) (string, error) {
 	if !c.IsConfigured() {
-		return nil, errors.New("paypal credentials not configured")
+		return "", errors.New("paypal credentials not configured")
 	}
-	token, err := c.getAccessToken(ctx)
+	return c.getAccessToken(ctx)
+}
+
+func payPalApplicationContext(userAction, returnURL, cancelURL string) map[string]any {
+	ret := strings.TrimSpace(returnURL)
+	if ret == "" {
+		ret = "wordtap://payment/success"
+	}
+	can := strings.TrimSpace(cancelURL)
+	if can == "" {
+		can = "wordtap://payment/cancel"
+	}
+	return map[string]any{
+		"brand_name":          "WordTap",
+		"locale":              "es-PE",
+		"shipping_preference": "NO_SHIPPING",
+		"user_action":         userAction,
+		"return_url":          ret,
+		"cancel_url":          can,
+	}
+}
+
+func findPayPalApprovalURL(links []payPalLink) string {
+	for _, l := range links {
+		if l.Rel == "approve" || l.Rel == "payer-action" {
+			return l.Href
+		}
+	}
+	return ""
+}
+
+func (c *HTTPPayPalClient) CreateSubscription(ctx context.Context, input PayPalCreateSubscriptionInput) (*PayPalCreatedSubscription, error) {
+	token, err := c.requireToken(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -101,44 +161,19 @@ func (c *HTTPPayPalClient) CreateSubscription(ctx context.Context, input PayPalC
 		return nil, err
 	}
 
-	returnURL := strings.TrimSpace(input.ReturnURL)
-	if returnURL == "" {
-		returnURL = "wordtap://payment/success"
-	}
-	cancelURL := strings.TrimSpace(input.CancelURL)
-	if cancelURL == "" {
-		cancelURL = "wordtap://payment/cancel"
-	}
-
 	payload := map[string]any{
-		"plan_id":   planID,
-		"custom_id": input.OrderID,
-		"application_context": map[string]any{
-			"brand_name":          "WordTap",
-			"locale":              "es-PE",
-			"shipping_preference": "NO_SHIPPING",
-			"user_action":         "SUBSCRIBE_NOW",
-			"return_url":          returnURL,
-			"cancel_url":          cancelURL,
-		},
+		"plan_id":             planID,
+		"custom_id":           input.OrderID,
+		"application_context": payPalApplicationContext("SUBSCRIBE_NOW", input.ReturnURL, input.CancelURL),
 	}
 	var res struct {
-		ID    string `json:"id"`
-		Links []struct {
-			Href string `json:"href"`
-			Rel  string `json:"rel"`
-		} `json:"links"`
+		ID    string       `json:"id"`
+		Links []payPalLink `json:"links"`
 	}
 	if err := c.doJSON(ctx, http.MethodPost, "/v1/billing/subscriptions", token, payload, &res); err != nil {
 		return nil, err
 	}
-	var approvalURL string
-	for _, l := range res.Links {
-		if l.Rel == "approve" {
-			approvalURL = l.Href
-			break
-		}
-	}
+	approvalURL := findPayPalApprovalURL(res.Links)
 	if res.ID == "" || approvalURL == "" {
 		return nil, errors.New("paypal subscription approval link missing")
 	}
@@ -409,10 +444,20 @@ func (c *HTTPPayPalClient) doJSON(ctx context.Context, method, path, token strin
 		return err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("paypal api %s status %d", path, resp.StatusCode)
+		return &payPalAPIError{Path: path, StatusCode: resp.StatusCode, Body: string(respBytes)}
 	}
 	if dst != nil && len(respBytes) > 0 {
 		return json.Unmarshal(respBytes, dst)
 	}
 	return nil
+}
+
+type payPalAPIError struct {
+	Path       string
+	StatusCode int
+	Body       string
+}
+
+func (e *payPalAPIError) Error() string {
+	return fmt.Sprintf("paypal api %s status %d", e.Path, e.StatusCode)
 }

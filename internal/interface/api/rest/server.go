@@ -86,8 +86,6 @@ func NewServer(db *gorm.DB) (*Server, error) {
 		return nil, fmt.Errorf("missing required environment variable: GOOGLE_CLIENT_ID")
 	}
 
-	appEnv := strings.ToLower(strings.TrimSpace(os.Getenv("APP_ENV")))
-
 	e := echo.New()
 
 	// Global middleware
@@ -122,25 +120,8 @@ func NewServer(db *gorm.DB) (*Server, error) {
 	classroomNotifRepo := infraRepo.NewMySQLClassroomNotificationRepository(db)
 	teacherGameRepo := infraRepo.NewMySQLTeacherGameRepository(db)
 	lessonGameRepo := infraRepo.NewMySQLLessonGameRepository(db)
-	// Test mode keeps in-memory access to avoid writing simulated purchases
-	// to the database. Otherwise, the policy uses the real repository.
-	simulationEnabled := courseCmd.SimulationEnabled(appEnv, os.Getenv("ENABLE_SIMULATED_COURSE_PURCHASES"))
-	var purchaseReader access.PurchaseReader
-	var simulatedPurchaseStore courseCmd.SimulatedPurchaseRepository
-	var simLister billingRoute.SimulatedCourseLister
-	if simulationEnabled {
-		demoPurchases := infraRepo.NewDemoPurchaseRepository()
-		purchaseReader = demoPurchases
-		simulatedPurchaseStore = demoPurchases
-		simLister = demoPurchases
-	} else {
-		mysqlPurchases := infraRepo.NewMySQLSimulatedPurchaseRepository(db)
-		purchaseReader = mysqlPurchases
-		simulatedPurchaseStore = mysqlPurchases
-		simLister = mysqlPurchases
-	}
 	billingRepo := infraRepo.NewMySQLBillingRepository(db)
-	contentPolicy := access.NewContentPolicy(purchaseReader, simulationEnabled).WithEntitlements(billingRepo)
+	contentPolicy := access.NewContentPolicy(nil, false).WithEntitlements(billingRepo)
 
 	// Use cases
 	loginWithGoogleHandler := commands.NewLoginWithGoogleHandler(userRepo, googleVerifier, jwtService, teacherAppRepo)
@@ -340,8 +321,6 @@ func NewServer(db *gorm.DB) (*Server, error) {
 	lessonRouter.RegisterRoutes(v1, authRequired, studentOrStaff, canCreateDrafts)
 	lessonGameRouter.RegisterRoutes(v1, authRequired, staffRoles, canTuneGames)
 	courseRouter.RegisterRoutes(v1, authRequired, catalogRoles, studentOrStaff, canCreateDrafts, instructorOrAdmin, adminOrModerator)
-	simulatedPurchaseHandler := courseCmd.NewSimulatePurchaseHandler(simulatedPurchaseStore, simulationEnabled)
-	course.NewSimulatedPurchaseRouter(simulatedPurchaseHandler).RegisterRoutes(v1, authRequired, studentOnly)
 	auditRepo := infraRepo.NewMySQLAuditRepository(db)
 	courseReviewRouter := course.NewCourseReviewRouter(submitCourseReviewHandler, withdrawCourseReviewHandler, reviewCourseHandler, listCourseReviewsHandler, listTeacherCourseReviewsHandler, courseQuery.NewListReviewHistoryHandler(courseReviewRepo)).WithAuditRepo(auditRepo)
 	courseReviewRouter.RegisterRoutes(v1, authRequired, instructorOrAdmin, canReviewCourses)
@@ -368,7 +347,7 @@ func NewServer(db *gorm.DB) (*Server, error) {
 		commands.NewUpdateStudentStatusHandler(adminStudentsRepo),
 	).WithAuditRepo(auditRepo).RegisterRoutes(v1, authRequired, canViewStudents, canManageStudentStatus)
 	settingRouter.WithAuditRepo(auditRepo).WithRBACEvaluator(rbacEvaluator).RegisterRoutes(v1, authRequired, adminOnly)
-	dashRepo := infraRepo.NewMySQLDashboardRepository(db).WithSimulationEnabled(simulationEnabled)
+	dashRepo := infraRepo.NewMySQLDashboardRepository(db)
 	dashRouter := dashboardRoute.NewDashboardRouter(dashQuery.NewGetAdminDashboardHandler(dashRepo)).
 		WithTeacherHandler(dashQuery.NewGetTeacherDashboardHandler(dashRepo)).
 		WithGlobalStudentsHandler(dashQuery.NewListGlobalStudentsHandler(dashRepo)).
@@ -454,10 +433,9 @@ func NewServer(db *gorm.DB) (*Server, error) {
 		RegisterRoutes(v1, authRequired)
 	device.NewDeviceRouter(deviceRepo).RegisterRoutes(v1, authRequired)
 	billingRoute.NewBillingRouter(billingRepo, settingRepo).
-		WithSimulatedPurchases(simLister, simulationEnabled).
 		WithPayPalClient(billingRoute.NewHTTPPayPalClientFromEnv()).
 		RegisterRoutes(v1, authRequired, studentOnly, restMiddleware.IPRateLimiter(20, 40))
-	billingRoute.NewMonetizationAdminRouter(billingRepo, settingRepo).RegisterRoutes(v1, authRequired, instructorOrAdmin)
+	billingRoute.NewMonetizationAdminRouter(billingRepo, settingRepo).RegisterRoutes(v1, authRequired, instructorOrAdmin, adminOnly)
 
 	return &Server{App: e}, nil
 }

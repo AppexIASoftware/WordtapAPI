@@ -41,18 +41,20 @@ type StudentEntitlementSummary struct {
 }
 
 type AdminMonetizationCourseRow struct {
-	ID           string              `json:"id"`
-	Title        string              `json:"title"`
-	Level        string              `json:"level"`
-	AccessTier   entities.AccessTier `json:"access_tier"`
-	PriceCents   int                 `json:"price_cents"`
-	Currency     string              `json:"currency"`
-	Sales                int64               `json:"sales"`
-	RevenueCents         int64               `json:"revenue_cents"`
-	TeacherRevenueCents  int64               `json:"teacher_revenue_cents"`
-	PlatformRevenueCents int64               `json:"platform_revenue_cents"`
-	AuthorID             string              `json:"author_id"`
-	AuthorName           string              `json:"author_name"`
+	ID                         string              `json:"id"`
+	Title                      string              `json:"title"`
+	Level                      string              `json:"level"`
+	AccessTier                 entities.AccessTier `json:"access_tier"`
+	PriceCents                 int                 `json:"price_cents"`
+	Currency                   string              `json:"currency"`
+	Sales                      int64               `json:"sales"`
+	RevenueCents               int64               `json:"revenue_cents"`
+	TeacherRevenueCents        int64               `json:"teacher_revenue_cents"`
+	PlatformRevenueCents       int64               `json:"platform_revenue_cents"`
+	PendingTeacherRevenueCents int64               `json:"pending_teacher_revenue_cents"`
+	SettledTeacherRevenueCents int64               `json:"settled_teacher_revenue_cents"`
+	AuthorID                   string              `json:"author_id"`
+	AuthorName                 string              `json:"author_name"`
 }
 
 type MySQLBillingRepository struct{ db *gorm.DB }
@@ -195,7 +197,11 @@ func (r *MySQLBillingRepository) CreateCourseOrder(ctx context.Context, userID, 
 		out.TeacherSplitPct = splitPct
 		out.TeacherAmountCents = teacherCents
 		out.PlatformAmountCents = platformCents
-		return tx.Create(&out).Error
+		if err := tx.Create(&out).Error; err != nil {
+			return err
+		}
+		out.Product = prod
+		return nil
 	})
 	if err != nil {
 		return nil, err

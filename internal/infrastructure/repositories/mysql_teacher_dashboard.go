@@ -123,21 +123,23 @@ func (r *MySQLDashboardRepository) GetTeacherDashboard(ctx context.Context, inst
 		res.RevenueCents = adminBilling.TotalCents
 		res.PaidOrders = adminBilling.Count
 		res.ActiveSubscriptions = adminBilling.ActiveSubs
-	} else if r.simulationEnabled {
+	} else {
 		var rev struct {
 			TotalCents int64
 			Count      int64
 		}
-		// Optional simulation table is not in AutoMigrate; query best-effort scoped to teacher-owned courses.
 		if err := r.db.WithContext(ctx).
-			Table("simulated_course_purchases scp").
-			Joins("INNER JOIN courses c ON c.id = scp.course_id").
-			Where("c.created_by = ? AND c.owner_type = ? AND scp.created_at >= ?", instructorID, entities.OwnerTypeTeacher, since).
-			Select("COALESCE(SUM(scp.amount_cents), 0) as total_cents, COUNT(*) as count").
-			Scan(&rev).Error; err == nil {
-			res.RevenueCents = rev.TotalCents
-			res.PaidOrders = rev.Count
+			Table("orders o").
+			Joins("INNER JOIN products p ON p.id = o.product_id").
+			Joins("INNER JOIN courses c ON c.id = p.course_id").
+			Where("c.created_by = ? AND c.owner_type = ? AND o.provider = ? AND o.status = ? AND o.created_at >= ?",
+				instructorID, entities.OwnerTypeTeacher, "paypal", entities.PaymentStatusApproved, since).
+			Select("COALESCE(SUM(o.teacher_amount_cents), 0) AS total_cents, COUNT(*) AS count").
+			Scan(&rev).Error; err != nil {
+			return nil, err
 		}
+		res.RevenueCents = rev.TotalCents
+		res.PaidOrders = rev.Count
 	}
 
 	return res, nil

@@ -172,7 +172,9 @@ func (r *MySQLBillingRepository) ListMonetizationOverviewCourses(ctx context.Con
 			COUNT(o.id) AS sales,
 			COALESCE(SUM(o.amount_cents), 0) AS revenue_cents,
 			COALESCE(SUM(o.teacher_amount_cents), 0) AS teacher_revenue_cents,
-			COALESCE(SUM(o.platform_amount_cents), 0) AS platform_revenue_cents`).
+			COALESCE(SUM(o.platform_amount_cents), 0) AS platform_revenue_cents,
+			COALESCE(SUM(CASE WHEN COALESCE(o.payout_status, 'pending') <> 'settled' THEN o.teacher_amount_cents ELSE 0 END), 0) AS pending_teacher_revenue_cents,
+			COALESCE(SUM(CASE WHEN o.payout_status = 'settled' THEN o.teacher_amount_cents ELSE 0 END), 0) AS settled_teacher_revenue_cents`).
 		Joins("LEFT JOIN users u ON u.id = c.created_by").
 		Joins("LEFT JOIN products p ON p.course_id = c.id").
 		Joins("LEFT JOIN orders o ON o.product_id = p.id AND o.status = ? AND o.provider = ?", entities.PaymentStatusApproved, "paypal").
@@ -271,6 +273,7 @@ func newPendingOrder(userID, productID, provider string, amountCents int, curren
 		AmountCents:    amountCents,
 		Currency:       currency,
 		Status:         entities.PaymentStatusPending,
+		PayoutStatus:   entities.PayoutStatusPending,
 		IdempotencyKey: keyPtr,
 		CreatedAt:      now,
 		UpdatedAt:      now,

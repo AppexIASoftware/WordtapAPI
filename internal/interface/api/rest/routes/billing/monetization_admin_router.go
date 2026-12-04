@@ -21,6 +21,7 @@ import (
 type MonetizationOverviewStore interface {
 	ListMonetizationOverviewCourses(ctx context.Context, instructorID string) ([]infraRepo.AdminMonetizationCourseRow, error)
 	ListAdminBillingPayments(ctx context.Context, instructorID string, limit int) (*infraRepo.AdminBillingPaymentsSummary, error)
+	SettleCourseOrders(ctx context.Context, adminUserID, teacherID, orderID, reference string) (int64, error)
 }
 
 type PlansConfigDTO struct {
@@ -52,10 +53,47 @@ func NewMonetizationAdminRouter(store MonetizationOverviewStore, settingRepo dom
 	return &MonetizationAdminRouter{store: store, settingRepo: settingRepo}
 }
 
-func (r *MonetizationAdminRouter) RegisterRoutes(v1 *echo.Group, authMiddleware, instructorOrAdmin echo.MiddlewareFunc) {
+func (r *MonetizationAdminRouter) RegisterRoutes(v1 *echo.Group, authMiddleware, instructorOrAdmin, adminOnly echo.MiddlewareFunc) {
 	v1.GET("/admin/monetization/overview", r.GetOverview, authMiddleware, instructorOrAdmin)
 	v1.GET("/admin/monetization/payments", r.GetPayments, authMiddleware, instructorOrAdmin)
 	v1.GET("/admin/monetization/teachers/:teacherId", r.GetTeacherDetail, authMiddleware, instructorOrAdmin)
+	v1.POST("/admin/monetization/orders/:orderId/settle", r.SettleOrder, authMiddleware, adminOnly)
+	v1.POST("/admin/monetization/teachers/:teacherId/settle", r.SettleTeacherOrders, authMiddleware, adminOnly)
+}
+
+type settlePayoutRequest struct {
+	Reference string `json:"reference"`
+}
+
+func (r *MonetizationAdminRouter) SettleOrder(c *echo.Context) error {
+	return r.handleSettle(c, "", strings.TrimSpace(c.Param("orderId")))
+}
+
+func (r *MonetizationAdminRouter) SettleTeacherOrders(c *echo.Context) error {
+	return r.handleSettle(c, strings.TrimSpace(c.Param("teacherId")), "")
+}
+
+func (r *MonetizationAdminRouter) handleSettle(c *echo.Context, teacherID, orderID string) error {
+	userID, _, role, err := adminActorScope(c)
+	if err != nil {
+		return err
+	}
+	if role != entities.RoleAdmin {
+		return response.Fail(c, http.StatusForbidden, "Solo el administrador puede registrar liquidaciones docentes.")
+	}
+	if teacherID == "" && orderID == "" {
+		return response.Fail(c, http.StatusBadRequest, "Identificador de orden o docente requerido.")
+	}
+	var req settlePayoutRequest
+	_ = c.Bind(&req)
+	settledCount, err := r.store.SettleCourseOrders(c.Request().Context(), userID, teacherID, orderID, req.Reference)
+	if err != nil {
+		return response.Error(c, http.StatusInternalServerError, "No se pudo registrar la liquidación manual.", err)
+	}
+	return c.JSON(http.StatusOK, map[string]any{
+		"settled":       settledCount > 0,
+		"settled_count": settledCount,
+	})
 }
 
 func adminActorScope(c *echo.Context) (string, string, entities.UserRole, error) {

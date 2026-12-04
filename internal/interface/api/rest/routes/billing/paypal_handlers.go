@@ -19,6 +19,11 @@ type confirmPayPalRequest struct {
 	SubscriptionID string `json:"subscription_id"`
 }
 
+type confirmPayPalCourseRequest struct {
+	PayPalOrderID string `json:"paypal_order_id"`
+	OrderID       string `json:"order_id"`
+}
+
 func effectiveTrialDays(plans PlansConfigDTO) int {
 	if plans.TrialDays > 0 {
 		return plans.TrialDays
@@ -168,6 +173,82 @@ func (r *BillingRouter) ConfirmPayPalSubscription(c *echo.Context) error {
 	})
 }
 
+func (r *BillingRouter) createPayPalCourseCheckout(c *echo.Context, userID, courseID string) error {
+	ctx := c.Request().Context()
+	order, err := r.store.CreateCourseOrder(ctx, userID, courseID, "paypal", c.Request().Header.Get("Idempotency-Key"))
+	if err != nil {
+		return writeOrderError(c, err)
+	}
+	plans, _ := loadMonetizationConfigs(ctx, r.settingRepo, false)
+	usdAmount := computeUsdFromPen(float64(order.AmountCents)/100.0, plans.ExchangeRatePen)
+	usdCents := int(math.Round(usdAmount * 100))
+	if usdCents < 100 {
+		usdCents = 100
+	}
+	courseTitle := "Curso WordTap"
+	if order.Product != nil && strings.TrimSpace(order.Product.Name) != "" {
+		courseTitle = order.Product.Name
+	}
+	created, err := r.paypalClient.CreateOrder(ctx, PayPalCreateOrderInput{
+		OrderID:        order.ID,
+		CourseTitle:    courseTitle,
+		AmountUSDCents: usdCents,
+		ReturnURL:      "wordtap://payment/success",
+		CancelURL:      "wordtap://payment/cancel",
+	})
+	if err != nil {
+		return response.Error(c, http.StatusBadGateway, "No se pudo iniciar el pago del curso en PayPal.", err)
+	}
+	if err := r.store.AttachOrderCheckoutID(ctx, order.ID, created.PayPalOrderID); err != nil {
+		return response.Error(c, http.StatusInternalServerError, "No se pudo vincular la orden de PayPal.", err)
+	}
+	out := orderResponse(order)
+	out["paypal_order_id"] = created.PayPalOrderID
+	out["approval_url"] = created.ApprovalURL
+	out["display_amount_pen"] = float64(order.AmountCents) / 100.0
+	out["charge_amount_usd"] = float64(usdCents) / 100.0
+	out["exchange_rate_pen"] = plans.ExchangeRatePen
+	out["teacher_split_pct"] = order.TeacherSplitPct
+	return c.JSON(http.StatusCreated, out)
+}
+
+func (r *BillingRouter) ConfirmPayPalCourse(c *echo.Context) error {
+	userID, err := r.requirePayPalContext(c)
+	if err != nil || userID == "" {
+		return err
+	}
+	var req confirmPayPalCourseRequest
+	if err := c.Bind(&req); err != nil {
+		return response.Fail(c, http.StatusBadRequest, "Solicitud inválida.")
+	}
+	ppOrderID := firstNonEmpty(req.PayPalOrderID, req.OrderID)
+	if ppOrderID == "" {
+		return response.Fail(c, http.StatusBadRequest, "Identificador de orden PayPal requerido.")
+	}
+	ctx := c.Request().Context()
+	details, err := r.paypalClient.CaptureOrder(ctx, ppOrderID)
+	if err != nil {
+		return response.Error(c, http.StatusBadGateway, "No se pudo capturar el pago del curso en PayPal.", err)
+	}
+	switch details.Status {
+	case "COMPLETED":
+	case "APPROVED", "CREATED", "PAYER_ACTION_REQUIRED":
+		return response.Fail(c, http.StatusConflict, "El pago del curso aún está pendiente de confirmación en PayPal.")
+	default:
+		return response.Fail(c, http.StatusBadRequest, "El pago del curso en PayPal no fue completado.")
+	}
+	approved, err := r.store.ApprovePayPalCourseOrder(ctx, userID, details.ID, details.CustomID, details.CaptureID)
+	if err != nil {
+		return writeOrderError(c, err)
+	}
+	return c.JSON(http.StatusOK, map[string]any{
+		"confirmed":       true,
+		"order_id":        approved.ID,
+		"paypal_order_id": details.ID,
+		"status":          approved.Status,
+	})
+}
+
 func (r *BillingRouter) handlePayPalWebhook(c *echo.Context, body []byte) error {
 	if r.paypalClient == nil || !r.paypalClient.IsConfigured() {
 		return response.Fail(c, http.StatusServiceUnavailable, "Webhook PayPal no configurado en el servidor.")
@@ -203,18 +284,42 @@ func (r *BillingRouter) handlePayPalWebhook(c *echo.Context, body []byte) error 
 			BillingInfo        struct {
 				NextBillingTime string `json:"next_billing_time"`
 			} `json:"billing_info"`
+			PurchaseUnits []struct {
+				CustomID string `json:"custom_id"`
+			} `json:"purchase_units"`
+			SupplementaryData struct {
+				RelatedIDs struct {
+					OrderID string `json:"order_id"`
+				} `json:"related_ids"`
+			} `json:"supplementary_data"`
 		} `json:"resource"`
 	}
 	if err := json.Unmarshal(body, &evt); err != nil || strings.TrimSpace(evt.ID) == "" {
 		return response.Fail(c, http.StatusBadRequest, "Evento PayPal inválido.")
 	}
 
+	purchaseUnitCustomID := ""
+	if len(evt.Resource.PurchaseUnits) > 0 {
+		purchaseUnitCustomID = evt.Resource.PurchaseUnits[0].CustomID
+	}
+	relatedOrderID := strings.TrimSpace(evt.Resource.SupplementaryData.RelatedIDs.OrderID)
+	if strings.EqualFold(strings.TrimSpace(evt.EventType), "CHECKOUT.ORDER.APPROVED") {
+		captured, capErr := r.paypalClient.CaptureOrder(c.Request().Context(), evt.Resource.ID)
+		if capErr == nil && captured != nil {
+			relatedOrderID = firstNonEmpty(captured.ID, evt.Resource.ID)
+			purchaseUnitCustomID = firstNonEmpty(captured.CustomID, purchaseUnitCustomID)
+			if captured.CaptureID != "" {
+				evt.Resource.ID = captured.CaptureID
+			}
+		}
+	}
+
 	syncParams, known := buildPayPalWebhookParams(
 		evt.ID,
 		evt.EventType,
 		evt.Resource.ID,
-		evt.Resource.CustomID,
-		evt.Resource.BillingAgreementID,
+		firstNonEmpty(evt.Resource.CustomID, purchaseUnitCustomID),
+		firstNonEmpty(evt.Resource.BillingAgreementID, relatedOrderID),
 		evt.Resource.BillingInfo.NextBillingTime,
 		string(body),
 	)
@@ -255,6 +360,15 @@ func buildPayPalWebhookParams(eventID, eventType, resourceID, customID, agreemen
 	case "BILLING.SUBSCRIPTION.ACTIVATED", "BILLING.SUBSCRIPTION.RE-ACTIVATED", "PAYMENT.SALE.COMPLETED":
 		out.Status = entities.PaymentStatusApproved
 		out.SubStatus = "active"
+		return out, true
+	case "CHECKOUT.ORDER.APPROVED", "PAYMENT.CAPTURE.COMPLETED":
+		out.Status = entities.PaymentStatusApproved
+		return out, true
+	case "PAYMENT.CAPTURE.REFUNDED", "PAYMENT.CAPTURE.REVERSED":
+		out.Status = entities.PaymentStatusRefunded
+		return out, true
+	case "PAYMENT.CAPTURE.DENIED":
+		out.Status = entities.PaymentStatusFailed
 		return out, true
 	case "BILLING.SUBSCRIPTION.CANCELLED", "BILLING.SUBSCRIPTION.EXPIRED", "BILLING.SUBSCRIPTION.SUSPENDED":
 		out.Status = entities.PaymentStatusCancelled

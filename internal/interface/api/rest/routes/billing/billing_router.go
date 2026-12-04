@@ -29,18 +29,13 @@ type BillingStore interface {
 	HasUsedTrial(ctx context.Context, userID string) (bool, error)
 	AttachOrderCheckoutID(ctx context.Context, orderID, checkoutID string) error
 	ActivatePayPalSubscription(ctx context.Context, params infraRepo.PayPalActivateParams) error
+	ApprovePayPalCourseOrder(ctx context.Context, userID, paypalOrderID, customOrderID, captureID string) (*entities.Order, error)
 	SyncPayPalSubscriptionWebhook(ctx context.Context, params infraRepo.PayPalWebhookSyncParams) (*infraRepo.WebhookProcessResult, error)
-}
-
-type SimulatedCourseLister interface {
-	ListPurchasedCourseIDs(ctx context.Context, userID string) ([]string, error)
 }
 
 type BillingRouter struct {
 	store        BillingStore
 	settingRepo  domainRepo.PlatformSettingRepository
-	simLister    SimulatedCourseLister
-	simEnabled   bool
 	paypalClient PayPalClient
 }
 
@@ -49,12 +44,6 @@ func NewBillingRouter(store BillingStore, settingRepo domainRepo.PlatformSetting
 		store:       store,
 		settingRepo: settingRepo,
 	}
-}
-
-func (r *BillingRouter) WithSimulatedPurchases(lister SimulatedCourseLister, enabled bool) *BillingRouter {
-	r.simLister = lister
-	r.simEnabled = enabled
-	return r
 }
 
 func (r *BillingRouter) WithPayPalClient(client PayPalClient) *BillingRouter {
@@ -75,6 +64,7 @@ func (r *BillingRouter) RegisterRoutes(
 	group.POST("/checkout/course/:courseId", r.CreateCourseCheckout, studentOnly)
 	group.POST("/checkout/subscription", r.CreateSubscriptionCheckout, studentOnly)
 	group.POST("/paypal/confirm", r.ConfirmPayPalSubscription, studentOnly)
+	group.POST("/paypal/course/confirm", r.ConfirmPayPalCourse, studentOnly)
 
 	wh := v1.Group("/webhooks/payments")
 	if webhookLimiter != nil {
@@ -89,20 +79,21 @@ type checkoutRequest struct {
 }
 
 func (r *BillingRouter) CreateCourseCheckout(c *echo.Context) error {
-	userID, _ := c.Get("user_id").(string)
+	userID, err := requireSessionUser(c)
+	if err != nil {
+		return err
+	}
 	courseID := strings.TrimSpace(c.Param("courseId"))
-	if userID == "" || courseID == "" {
+	if courseID == "" {
 		return response.Fail(c, http.StatusBadRequest, "Curso o sesión inválida.")
 	}
-	provider, ok := parseCheckoutProvider(c)
-	if !ok {
+	if _, ok := parseCheckoutProvider(c); !ok {
 		return response.Fail(c, http.StatusBadRequest, "Solo se admite PayPal como pasarela de pago.")
 	}
-	order, err := r.store.CreateCourseOrder(c.Request().Context(), userID, courseID, provider, c.Request().Header.Get("Idempotency-Key"))
-	if err != nil {
-		return writeOrderError(c, err)
+	if err := r.requirePayPalClient(c); err != nil {
+		return err
 	}
-	return c.JSON(http.StatusCreated, orderResponse(order))
+	return r.createPayPalCourseCheckout(c, userID, courseID)
 }
 
 func (r *BillingRouter) CreateSubscriptionCheckout(c *echo.Context) error {
@@ -127,19 +118,6 @@ func (r *BillingRouter) GetMyEntitlements(c *echo.Context) error {
 	summary, err := r.store.ListStudentEntitlements(c.Request().Context(), userID)
 	if err != nil {
 		return response.Error(c, http.StatusInternalServerError, "No se pudieron obtener los accesos.", err)
-	}
-	if r.simEnabled && r.simLister != nil {
-		if simIDs, sErr := r.simLister.ListPurchasedCourseIDs(c.Request().Context(), userID); sErr == nil && len(simIDs) > 0 {
-			seen := make(map[string]struct{}, len(summary.CourseIDs))
-			for _, id := range summary.CourseIDs {
-				seen[id] = struct{}{}
-			}
-			for _, id := range simIDs {
-				if _, exists := seen[id]; !exists {
-					summary.CourseIDs = append(summary.CourseIDs, id)
-				}
-			}
-		}
 	}
 	return c.JSON(http.StatusOK, summary)
 }

@@ -8,7 +8,9 @@ import (
 )
 
 const (
-	CurrencyUSD = "USD"
+	CurrencyUSD         = "USD"
+	PayoutStatusPending = "pending"
+	PayoutStatusSettled = "settled"
 )
 
 // ProductType define el tipo de cobro (one_time_course o monthly_subscription).
@@ -71,6 +73,10 @@ type Order struct {
 	TeacherSplitPct     int           `gorm:"default:0;not null" json:"teacher_split_pct"`
 	TeacherAmountCents  int           `gorm:"default:0;not null" json:"teacher_amount_cents"`
 	PlatformAmountCents int           `gorm:"default:0;not null" json:"platform_amount_cents"`
+	PayoutStatus        string        `gorm:"type:varchar(20);default:'pending';not null" json:"payout_status"`
+	SettledAt           *time.Time    `json:"settled_at"`
+	SettledBy           *string       `gorm:"type:varchar(36)" json:"settled_by"`
+	PayoutReference     *string       `gorm:"type:varchar(120)" json:"payout_reference"`
 	Currency            string        `gorm:"type:char(3);default:'PEN';not null" json:"currency"`
 	Status             PaymentStatus `gorm:"type:varchar(20);default:'pending';not null;index:idx_orders_status,priority:1;index:idx_orders_provider_status,priority:2" json:"status"`
 	IdempotencyKey     *string       `gorm:"type:varchar(255);uniqueIndex:idx_orders_user_idempotency,priority:2" json:"idempotency_key"`

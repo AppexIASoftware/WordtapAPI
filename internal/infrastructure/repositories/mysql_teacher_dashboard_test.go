@@ -97,7 +97,6 @@ func (r *stubRows) Next(dest []driver.Value) error {
 func TestMySQLTeacherDashboard_InstructorScopingAndRoundTripBudget(t *testing.T) {
 	state := &stubSQLState{}
 	res, err := NewMySQLDashboardRepository(openStubMySQLGORM(t, state)).
-		WithSimulationEnabled(true).
 		GetTeacherDashboard(context.Background(), "inst-42", "7d")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -112,13 +111,13 @@ func TestMySQLTeacherDashboard_InstructorScopingAndRoundTripBudget(t *testing.T)
 		t.Fatalf("unexpected vault/billing KPIs: %+v", res)
 	}
 
-	var sawVaultCreatedBy, sawStudentScope, sawInstructorPurchases bool
+	var sawVaultCreatedBy, sawStudentScope, sawInstructorOrders bool
 	for _, sqlText := range state.queries {
 		if strings.Contains(sqlText, "is_official") {
 			t.Fatalf("obsolete column is_official used: %s", sqlText)
 		}
-		if strings.Contains(sqlText, "FROM orders") || strings.Contains(sqlText, "FROM subscriptions") {
-			t.Fatalf("platform billing table queried for instructor scope: %s", sqlText)
+		if strings.Contains(sqlText, "FROM subscriptions") {
+			t.Fatalf("platform subscriptions table queried for instructor scope: %s", sqlText)
 		}
 		if strings.Contains(sqlText, "content_bank_items") && strings.Contains(sqlText, "created_by IS NULL OR created_by = ?") {
 			sawVaultCreatedBy = true
@@ -126,22 +125,12 @@ func TestMySQLTeacherDashboard_InstructorScopingAndRoundTripBudget(t *testing.T)
 		if strings.Contains(sqlText, "classroom_enrollments") && strings.Contains(sqlText, "cl.teacher_id = ?") && strings.Contains(sqlText, "c.owner_type = ?") {
 			sawStudentScope = true
 		}
-		if strings.Contains(sqlText, "simulated_course_purchases") && strings.Contains(sqlText, "c.created_by = ?") && strings.Contains(sqlText, "c.owner_type = ?") {
-			sawInstructorPurchases = true
+		if strings.Contains(sqlText, "orders o") && strings.Contains(sqlText, "c.created_by = ?") && strings.Contains(sqlText, "c.owner_type = ?") {
+			sawInstructorOrders = true
 		}
 	}
-	if !sawVaultCreatedBy || !sawStudentScope || !sawInstructorPurchases {
-		t.Fatalf("missing expected scoped queries: vault=%v students=%v purchases=%v", sawVaultCreatedBy, sawStudentScope, sawInstructorPurchases)
-	}
-
-	// Production (simulationEnabled=false) skips simulated_course_purchases entirely (3 SQL round-trips).
-	prodState := &stubSQLState{}
-	prodRes, err := NewMySQLDashboardRepository(openStubMySQLGORM(t, prodState)).GetTeacherDashboard(context.Background(), "inst-42", "7d")
-	if err != nil {
-		t.Fatalf("unexpected error with simulation disabled: %v", err)
-	}
-	if len(prodState.queries) != 3 || prodRes.RevenueCents != 0 || prodRes.PaidOrders != 0 {
-		t.Fatalf("expected 3 queries and 0 simulated revenue when simulation disabled, got queries=%d res=%+v", len(prodState.queries), prodRes)
+	if !sawVaultCreatedBy || !sawStudentScope || !sawInstructorOrders {
+		t.Fatalf("missing expected scoped queries: vault=%v students=%v orders=%v", sawVaultCreatedBy, sawStudentScope, sawInstructorOrders)
 	}
 }
 

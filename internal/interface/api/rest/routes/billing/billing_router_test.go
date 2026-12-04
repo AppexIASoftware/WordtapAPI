@@ -17,12 +17,17 @@ import (
 )
 
 type stubBillingStore struct {
-	lastPayPalWh  infraRepo.PayPalWebhookSyncParams
-	lastActivate  infraRepo.PayPalActivateParams
+	lastPayPalWh      infraRepo.PayPalWebhookSyncParams
+	lastActivate      infraRepo.PayPalActivateParams
+	lastCourseApprove struct {
+		userID, ppOrderID, customOrderID, captureID string
+	}
+	lastSettle struct {
+		adminID, teacherID, orderID, ref string
+	}
 	courses       []infraRepo.AdminMonetizationCourseRow
 	payments      *infraRepo.AdminBillingPaymentsSummary
 	lastTeacher   string
-	simIDs        []string
 	order         *entities.Order
 	orderErr      error
 	usedTrial     bool
@@ -37,7 +42,19 @@ func (s *stubBillingStore) CreateCourseOrder(_ context.Context, userID, courseID
 	if s.order != nil {
 		return s.order, nil
 	}
-	return &entities.Order{ID: "ord-1", UserID: userID, ProductID: "prod-" + courseID, Provider: provider, AmountCents: 2990, Currency: entities.CurrencyPEN, Status: entities.PaymentStatusPending}, nil
+	return &entities.Order{
+		ID:                  "ord-1",
+		UserID:              userID,
+		ProductID:           "prod-" + courseID,
+		Provider:            provider,
+		AmountCents:         2990,
+		TeacherSplitPct:     70,
+		TeacherAmountCents:  2093,
+		PlatformAmountCents: 897,
+		Currency:            entities.CurrencyPEN,
+		Status:              entities.PaymentStatusPending,
+		Product:             &entities.Product{ID: "prod-" + courseID, Name: "Curso Test"},
+	}, nil
 }
 
 func (s *stubBillingStore) CreateSubscriptionOrder(_ context.Context, userID, provider string, priceCents int, _ string) (*entities.Order, error) {
@@ -53,8 +70,26 @@ func (s *stubBillingStore) ListMonetizationOverviewCourses(_ context.Context, in
 	return s.courses, nil
 }
 
-func (s *stubBillingStore) ListPurchasedCourseIDs(_ context.Context, _ string) ([]string, error) {
-	return s.simIDs, nil
+func (s *stubBillingStore) ApprovePayPalCourseOrder(_ context.Context, userID, paypalOrderID, customOrderID, captureID string) (*entities.Order, error) {
+	s.lastCourseApprove.userID = userID
+	s.lastCourseApprove.ppOrderID = paypalOrderID
+	s.lastCourseApprove.customOrderID = customOrderID
+	s.lastCourseApprove.captureID = captureID
+	return &entities.Order{
+		ID:        "ord-1",
+		UserID:    userID,
+		Status:    entities.PaymentStatusApproved,
+		Currency:  entities.CurrencyPEN,
+		Provider:  "paypal",
+	}, nil
+}
+
+func (s *stubBillingStore) SettleCourseOrders(_ context.Context, adminUserID, teacherID, orderID, reference string) (int64, error) {
+	s.lastSettle.adminID = adminUserID
+	s.lastSettle.teacherID = teacherID
+	s.lastSettle.orderID = orderID
+	s.lastSettle.ref = reference
+	return 1, nil
 }
 
 func (s *stubBillingStore) HasUsedTrial(_ context.Context, _ string) (bool, error) {
@@ -99,12 +134,15 @@ func (s *stubSettings) Set(context.Context, string, string) error              {
 func (s *stubSettings) GetAll(context.Context) ([]entities.PlatformSetting, error) { return s.items, nil }
 
 type stubPayPalClient struct {
-	configured bool
-	lastInput  billing.PayPalCreateSubscriptionInput
-	created    *billing.PayPalCreatedSubscription
-	details    *billing.PayPalSubscriptionDetails
-	sigOK      bool
-	sigErr     error
+	configured     bool
+	lastInput      billing.PayPalCreateSubscriptionInput
+	lastOrderInput billing.PayPalCreateOrderInput
+	created        *billing.PayPalCreatedSubscription
+	details        *billing.PayPalSubscriptionDetails
+	orderCreated   *billing.PayPalCreatedOrder
+	orderDetails   *billing.PayPalOrderDetails
+	sigOK          bool
+	sigErr         error
 }
 
 func (p *stubPayPalClient) IsConfigured() bool { return p.configured }
@@ -126,6 +164,33 @@ func (p *stubPayPalClient) GetSubscription(_ context.Context, _ string) (*billin
 		return p.details, nil
 	}
 	return &billing.PayPalSubscriptionDetails{ID: "I-PP-123", Status: "ACTIVE", CustomID: "ord-sub"}, nil
+}
+
+func (p *stubPayPalClient) CreateOrder(_ context.Context, input billing.PayPalCreateOrderInput) (*billing.PayPalCreatedOrder, error) {
+	p.lastOrderInput = input
+	if p.orderCreated != nil {
+		return p.orderCreated, nil
+	}
+	return &billing.PayPalCreatedOrder{
+		PayPalOrderID: "PP-ORD-99",
+		ApprovalURL:   "https://www.sandbox.paypal.com/checkoutnow?token=PP-ORD-99",
+	}, nil
+}
+
+func (p *stubPayPalClient) CaptureOrder(_ context.Context, _ string) (*billing.PayPalOrderDetails, error) {
+	if p.orderDetails != nil {
+		return p.orderDetails, nil
+	}
+	return &billing.PayPalOrderDetails{
+		ID:        "PP-ORD-99",
+		Status:    "COMPLETED",
+		CustomID:  "ord-1",
+		CaptureID: "CAP-99",
+	}, nil
+}
+
+func (p *stubPayPalClient) GetOrder(ctx context.Context, id string) (*billing.PayPalOrderDetails, error) {
+	return p.CaptureOrder(ctx, id)
 }
 
 func (p *stubPayPalClient) VerifyWebhookSignature(_ context.Context, _ billing.PayPalWebhookHeaders, _ []byte) (bool, error) {
@@ -151,20 +216,20 @@ func setupBillingTestEcho(store *stubBillingStore, settings *stubSettings, pp bi
 		}
 	}
 	br := billing.NewBillingRouter(store, settings).
-		WithSimulatedPurchases(store, true).
 		WithPayPalClient(pp)
 	br.RegisterRoutes(v1, auth, restMiddleware.RequireRole(entities.RoleStudent), nil)
 	mr := billing.NewMonetizationAdminRouter(store, settings)
-	mr.RegisterRoutes(v1, auth, restMiddleware.RequireRole(entities.RoleInstructor, entities.RoleAdmin))
+	mr.RegisterRoutes(v1, auth, restMiddleware.RequireRole(entities.RoleInstructor, entities.RoleAdmin), restMiddleware.RequireRole(entities.RoleAdmin))
 	return e
 }
 
 func TestBillingRouter_CheckoutAndEntitlementsInPEN(t *testing.T) {
-	store := &stubBillingStore{simIDs: []string{"c-sim"}}
+	store := &stubBillingStore{}
 	settings := &stubSettings{items: []entities.PlatformSetting{
-		{Key: "monetization_plans_config", Value: `{"subPrice":34.9,"currency":"PEN"}`},
+		{Key: "monetization_plans_config", Value: `{"subPrice":34.9,"exchangeRatePen":3.75,"currency":"PEN"}`},
 	}}
-	e := setupBillingTestEcho(store, settings, nil)
+	pp := &stubPayPalClient{configured: true}
+	e := setupBillingTestEcho(store, settings, pp)
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/billing/checkout/course/c-1", bytes.NewBufferString(`{"provider":"paypal"}`))
 	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
@@ -175,8 +240,21 @@ func TestBillingRouter_CheckoutAndEntitlementsInPEN(t *testing.T) {
 	}
 	var res map[string]any
 	_ = json.Unmarshal(rec.Body.Bytes(), &res)
-	if res["currency"] != "PEN" || res["amount_cents"] != float64(2990) || res["provider"] != "paypal" {
+	if res["currency"] != "PEN" || res["amount_cents"] != float64(2990) || res["provider"] != "paypal" ||
+		res["paypal_order_id"] != "PP-ORD-99" || res["approval_url"] == "" {
 		t.Fatalf("unexpected course checkout payload: %+v", res)
+	}
+	if store.attachedOrder != "ord-1" || store.attachedSub != "PP-ORD-99" || pp.lastOrderInput.AmountUSDCents != 797 {
+		t.Fatalf("expected attached PP-ORD-99 with 797 USD cents, got order=%q sub=%q usd=%d", store.attachedOrder, store.attachedSub, pp.lastOrderInput.AmountUSDCents)
+	}
+
+	// Confirm PayPal one-time course capture
+	reqConfirmCourse := httptest.NewRequest(http.MethodPost, "/api/v1/billing/paypal/course/confirm", bytes.NewBufferString(`{"paypal_order_id":"PP-ORD-99"}`))
+	reqConfirmCourse.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	recConfirmCourse := httptest.NewRecorder()
+	e.ServeHTTP(recConfirmCourse, reqConfirmCourse)
+	if recConfirmCourse.Code != http.StatusOK || store.lastCourseApprove.ppOrderID != "PP-ORD-99" || store.lastCourseApprove.captureID != "CAP-99" {
+		t.Fatalf("expected confirmed PayPal course order, code=%d body=%s approve=%+v", recConfirmCourse.Code, recConfirmCourse.Body.String(), store.lastCourseApprove)
 	}
 
 	reqBad := httptest.NewRequest(http.MethodPost, "/api/v1/billing/checkout/course/c-1", bytes.NewBufferString(`{"provider":"stripe"}`))
@@ -202,8 +280,8 @@ func TestBillingRouter_CheckoutAndEntitlementsInPEN(t *testing.T) {
 	}
 	var ent infraRepo.StudentEntitlementSummary
 	_ = json.Unmarshal(recEnt.Body.Bytes(), &ent)
-	if !ent.HasActiveSubscription || ent.Currency != "PEN" || len(ent.CourseIDs) != 2 {
-		t.Fatalf("expected merged PEN entitlements, got %+v", ent)
+	if !ent.HasActiveSubscription || ent.Currency != "PEN" || len(ent.CourseIDs) != 1 || ent.CourseIDs[0] != "c-real" {
+		t.Fatalf("expected real PEN entitlements only, got %+v", ent)
 	}
 }
 
@@ -421,5 +499,37 @@ func TestPayPalSubscriptionFlowAndAdminPayments(t *testing.T) {
 	e.ServeHTTP(recTchForbidden, reqTchForbidden)
 	if recTchForbidden.Code != http.StatusForbidden {
 		t.Fatalf("expected 403 when instructor queries another teacher's finance detail, got %d", recTchForbidden.Code)
+	}
+
+	// 9. Admin-only manual settlement endpoints reject Moderator/Instructor and succeed for Admin
+	for _, role := range []entities.UserRole{entities.RoleModerator, entities.RoleInstructor, entities.RoleStudent} {
+		reqSettleDenied := httptest.NewRequest(http.MethodPost, "/api/v1/admin/monetization/orders/ord-1/settle", bytes.NewBufferString(`{"reference":"BCP-123"}`))
+		reqSettleDenied.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+		reqSettleDenied.Header.Set("X-Test-Role", string(role))
+		recDenied := httptest.NewRecorder()
+		e.ServeHTTP(recDenied, reqSettleDenied)
+		if recDenied.Code != http.StatusForbidden {
+			t.Fatalf("expected 403 for role %s on settle order, got %d", role, recDenied.Code)
+		}
+	}
+
+	reqSettleAdmin := httptest.NewRequest(http.MethodPost, "/api/v1/admin/monetization/teachers/tch-1/settle", bytes.NewBufferString(`{"reference":"YAPE-998"}`))
+	reqSettleAdmin.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	reqSettleAdmin.Header.Set("X-Test-Role", string(entities.RoleAdmin))
+	recSettleAdmin := httptest.NewRecorder()
+	e.ServeHTTP(recSettleAdmin, reqSettleAdmin)
+	if recSettleAdmin.Code != http.StatusOK || store.lastSettle.teacherID != "tch-1" || store.lastSettle.ref != "YAPE-998" {
+		t.Fatalf("expected 200 admin settle teacher orders, code=%d body=%s settle=%+v", recSettleAdmin.Code, recSettleAdmin.Body.String(), store.lastSettle)
+	}
+
+	// 10. PayPal Orders v2 capture webhook forwards order + capture identifiers
+	capBody := []byte(`{"id":"WH-CAP-1","event_type":"PAYMENT.CAPTURE.COMPLETED","resource":{"id":"CAP-99","custom_id":"ord-1","supplementary_data":{"related_ids":{"order_id":"PP-ORD-99"}}}}`)
+	capReq := httptest.NewRequest(http.MethodPost, "/api/v1/webhooks/payments/paypal", bytes.NewReader(capBody))
+	capReq.Header.Set("PAYPAL-TRANSMISSION-ID", "tx-2")
+	capReq.Header.Set("PAYPAL-TRANSMISSION-SIG", "sig-2")
+	recCap := httptest.NewRecorder()
+	e.ServeHTTP(recCap, capReq)
+	if recCap.Code != http.StatusOK || store.lastPayPalWh.OrderID != "ord-1" || store.lastPayPalWh.SubscriptionID != "PP-ORD-99" || store.lastPayPalWh.PaymentID != "CAP-99" {
+		t.Fatalf("expected capture webhook approval, code=%d body=%s wh=%+v", recCap.Code, recCap.Body.String(), store.lastPayPalWh)
 	}
 }

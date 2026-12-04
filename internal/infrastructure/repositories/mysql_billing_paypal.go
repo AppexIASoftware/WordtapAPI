@@ -36,19 +36,25 @@ type PayPalWebhookSyncParams struct {
 }
 
 type AdminBillingPaymentRow struct {
-	ID                 string     `json:"id"`
-	UserID             string     `json:"user_id"`
-	UserName           string     `json:"user_name"`
-	UserEmail          string     `json:"user_email"`
-	ProductType        string     `json:"product_type"`
-	ProductTitle       string     `json:"product_title"`
-	Provider           string     `json:"provider"`
-	ProviderCheckoutID *string    `json:"provider_checkout_id,omitempty"`
+	ID                  string     `json:"id"`
+	UserID              string     `json:"user_id"`
+	UserName            string     `json:"user_name"`
+	UserEmail           string     `json:"user_email"`
+	ProductType         string     `json:"product_type"`
+	ProductTitle        string     `json:"product_title"`
+	CourseID            *string    `json:"course_id,omitempty"`
+	TeacherID           string     `json:"teacher_id,omitempty"`
+	TeacherName         string     `json:"teacher_name,omitempty"`
+	Provider            string     `json:"provider"`
+	ProviderCheckoutID  *string    `json:"provider_checkout_id,omitempty"`
 	SubscriptionStatus  string     `json:"subscription_status,omitempty"`
 	AmountCents         int        `json:"amount_cents"`
 	TeacherSplitPct     int        `json:"teacher_split_pct,omitempty"`
 	TeacherAmountCents  int        `json:"teacher_amount_cents,omitempty"`
 	PlatformAmountCents int        `json:"platform_amount_cents,omitempty"`
+	PayoutStatus        string     `json:"payout_status,omitempty"`
+	SettledAt           *time.Time `json:"settled_at,omitempty"`
+	PayoutReference     *string    `json:"payout_reference,omitempty"`
 	Currency            string     `json:"currency"`
 	Status              string     `json:"status"`
 	Attempts            int        `json:"attempts,omitempty"`
@@ -61,6 +67,8 @@ type AdminBillingPaymentsSummary struct {
 	TrialingSubscriptions         int64                    `json:"trialing_subscriptions"`
 	TotalApprovedPenCents         int64                    `json:"total_approved_pen_cents"`
 	TotalApprovedTeacherPenCents  int64                    `json:"total_approved_teacher_pen_cents"`
+	TotalPendingTeacherPenCents   int64                    `json:"total_pending_teacher_pen_cents"`
+	TotalSettledTeacherPenCents   int64                    `json:"total_settled_teacher_pen_cents"`
 	TotalApprovedPlatformPenCents int64                    `json:"total_approved_platform_pen_cents"`
 	TotalApprovedUsdCents         int64                    `json:"total_approved_usd_cents"`
 	Payments                      []AdminBillingPaymentRow `json:"payments"`
@@ -137,6 +145,103 @@ func (r *MySQLBillingRepository) ActivatePayPalSubscription(ctx context.Context,
 	})
 }
 
+func (r *MySQLBillingRepository) ApprovePayPalCourseOrder(ctx context.Context, userID, paypalOrderID, customOrderID, captureID string) (*entities.Order, error) {
+	ppOrderID := strings.TrimSpace(paypalOrderID)
+	cid := strings.TrimSpace(customOrderID)
+	if ppOrderID == "" && cid == "" {
+		return nil, ErrOrderNotFound
+	}
+	now := time.Now().UTC()
+	var approved *entities.Order
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		order, err := lockOrderForUpdateTx(tx, cid, ppOrderID)
+		if err != nil {
+			return err
+		}
+		if uid := strings.TrimSpace(userID); uid != "" && order.UserID != uid {
+			return ErrBillingStudentRequired
+		}
+		if !strings.EqualFold(order.Provider, "paypal") {
+			return ErrOrderProviderMismatch
+		}
+		if ppOrderID != "" && (order.ProviderCheckoutID == nil || strings.TrimSpace(*order.ProviderCheckoutID) == "") {
+			if err := tx.Model(order).Updates(map[string]any{"provider_checkout_id": &ppOrderID, "updated_at": now}).Error; err != nil {
+				return err
+			}
+			order.ProviderCheckoutID = &ppOrderID
+		}
+		var prod entities.Product
+		if err := tx.First(&prod, "id = ?", order.ProductID).Error; err != nil {
+			return err
+		}
+		if prod.ProductType != entities.ProductTypeOneTimeCourse {
+			return ErrCourseNotPurchasableReal
+		}
+		if err := approveOrderWithPeriodTx(tx, order, &prod, strings.TrimSpace(captureID), nil, false, now); err != nil {
+			return err
+		}
+		approved = order
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return approved, nil
+}
+
+func (r *MySQLBillingRepository) SettleCourseOrders(ctx context.Context, adminUserID, teacherID, orderID, reference string) (int64, error) {
+	adminID := strings.TrimSpace(adminUserID)
+	tid := strings.TrimSpace(teacherID)
+	oid := strings.TrimSpace(orderID)
+	if adminID == "" || (tid == "" && oid == "") {
+		return 0, ErrOrderNotFound
+	}
+	now := time.Now().UTC()
+	var refPtr *string
+	if cleanRef := strings.TrimSpace(reference); cleanRef != "" {
+		if len(cleanRef) > 120 {
+			cleanRef = cleanRef[:120]
+		}
+		refPtr = &cleanRef
+	}
+
+	var affected int64
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var targetIDs []string
+		q := tx.Table("orders o").
+			Joins("JOIN products p ON p.id = o.product_id").
+			Joins("LEFT JOIN courses c ON c.id = p.course_id").
+			Where("o.provider = ? AND o.status = ? AND p.product_type = ? AND o.payout_status <> ?",
+				"paypal", entities.PaymentStatusApproved, entities.ProductTypeOneTimeCourse, entities.PayoutStatusSettled)
+		if oid != "" {
+			q = q.Where("o.id = ?", oid)
+		} else {
+			q = q.Where("c.created_by = ?", tid)
+		}
+		if err := q.Pluck("o.id", &targetIDs).Error; err != nil {
+			return err
+		}
+		if len(targetIDs) == 0 {
+			return nil
+		}
+		res := tx.Model(&entities.Order{}).
+			Where("id IN ? AND payout_status <> ?", targetIDs, entities.PayoutStatusSettled).
+			Updates(map[string]any{
+				"payout_status":    entities.PayoutStatusSettled,
+				"settled_at":       &now,
+				"settled_by":       &adminID,
+				"payout_reference": refPtr,
+				"updated_at":       now,
+			})
+		if res.Error != nil {
+			return res.Error
+		}
+		affected = res.RowsAffected
+		return nil
+	})
+	return affected, err
+}
+
 func (r *MySQLBillingRepository) SyncPayPalSubscriptionWebhook(ctx context.Context, params PayPalWebhookSyncParams) (*WebhookProcessResult, error) {
 	now := time.Now().UTC()
 	var out WebhookProcessResult
@@ -170,17 +275,23 @@ func (r *MySQLBillingRepository) SyncPayPalSubscriptionWebhook(ctx context.Conte
 
 		switch params.Status {
 		case entities.PaymentStatusApproved:
-			if strings.TrimSpace(params.SubscriptionID) != "" {
-				subStatus := params.SubStatus
-				if subStatus == "" {
-					subStatus = "active"
-				}
-				preserveTrial := !strings.EqualFold(params.EventType, "PAYMENT.SALE.COMPLETED")
-				if err := upsertPayPalSubscriptionTx(tx, order.UserID, prod.ID, strings.TrimSpace(params.SubscriptionID), subStatus, now, periodEnd, preserveTrial); err != nil {
-					return err
+			var endsAt *time.Time
+			updateExisting := false
+			if prod.ProductType == entities.ProductTypeMonthlySubscription {
+				endsAt = &periodEnd
+				updateExisting = true
+				if strings.TrimSpace(params.SubscriptionID) != "" {
+					subStatus := params.SubStatus
+					if subStatus == "" {
+						subStatus = "active"
+					}
+					preserveTrial := !strings.EqualFold(params.EventType, "PAYMENT.SALE.COMPLETED")
+					if err := upsertPayPalSubscriptionTx(tx, order.UserID, prod.ID, strings.TrimSpace(params.SubscriptionID), subStatus, now, periodEnd, preserveTrial); err != nil {
+						return err
+					}
 				}
 			}
-			if err := approveOrderWithPeriodTx(tx, order, &prod, params.PaymentID, &periodEnd, true, now); err != nil {
+			if err := approveOrderWithPeriodTx(tx, order, &prod, params.PaymentID, endsAt, updateExisting, now); err != nil {
 				return err
 			}
 		case entities.PaymentStatusCancelled, entities.PaymentStatusRefunded, entities.PaymentStatusFailed:
@@ -234,15 +345,19 @@ func (r *MySQLBillingRepository) ListAdminBillingPayments(ctx context.Context, i
 	}
 
 	var totals struct {
-		UsdCents         int64 `gorm:"column:usd_cents"`
-		PenCents         int64 `gorm:"column:pen_cents"`
-		TeacherPenCents  int64 `gorm:"column:teacher_pen_cents"`
-		PlatformPenCents int64 `gorm:"column:platform_pen_cents"`
+		UsdCents           int64 `gorm:"column:usd_cents"`
+		PenCents           int64 `gorm:"column:pen_cents"`
+		TeacherPenCents    int64 `gorm:"column:teacher_pen_cents"`
+		PendingTeacherPen  int64 `gorm:"column:pending_teacher_pen"`
+		SettledTeacherPen  int64 `gorm:"column:settled_teacher_pen"`
+		PlatformPenCents   int64 `gorm:"column:platform_pen_cents"`
 	}
 	if err := baseOrders.Session(&gorm.Session{}).
 		Select(`COALESCE(SUM(CASE WHEN UPPER(o.currency) = 'USD' AND COALESCE(s.status, '') <> 'trialing' THEN o.amount_cents ELSE 0 END), 0) AS usd_cents,
 			COALESCE(SUM(CASE WHEN UPPER(o.currency) <> 'USD' THEN o.amount_cents ELSE 0 END), 0) AS pen_cents,
 			COALESCE(SUM(CASE WHEN UPPER(o.currency) <> 'USD' THEN o.teacher_amount_cents ELSE 0 END), 0) AS teacher_pen_cents,
+			COALESCE(SUM(CASE WHEN UPPER(o.currency) <> 'USD' AND COALESCE(o.payout_status, 'pending') <> 'settled' THEN o.teacher_amount_cents ELSE 0 END), 0) AS pending_teacher_pen,
+			COALESCE(SUM(CASE WHEN UPPER(o.currency) <> 'USD' AND o.payout_status = 'settled' THEN o.teacher_amount_cents ELSE 0 END), 0) AS settled_teacher_pen,
 			COALESCE(SUM(CASE WHEN UPPER(o.currency) <> 'USD' THEN o.platform_amount_cents ELSE 0 END), 0) AS platform_pen_cents`).
 		Where("o.status = ?", entities.PaymentStatusApproved).
 		Scan(&totals).Error; err != nil {
@@ -251,14 +366,18 @@ func (r *MySQLBillingRepository) ListAdminBillingPayments(ctx context.Context, i
 	out.TotalApprovedUsdCents = totals.UsdCents
 	out.TotalApprovedPenCents = totals.PenCents
 	out.TotalApprovedTeacherPenCents = totals.TeacherPenCents
+	out.TotalPendingTeacherPenCents = totals.PendingTeacherPen
+	out.TotalSettledTeacherPenCents = totals.SettledTeacherPen
 	out.TotalApprovedPlatformPenCents = totals.PlatformPenCents
 
 	innerQuery := r.db.WithContext(ctx).
 		Table("orders o").
 		Select(`o.id, o.user_id, COALESCE(u.name, '') AS user_name, COALESCE(u.email, '') AS user_email,
 			p.product_type, COALESCE(NULLIF(c.title, ''), p.name) AS product_title,
+			p.course_id, COALESCE(c.created_by, '') AS teacher_id, COALESCE(t.name, '') AS teacher_name,
 			o.provider, o.provider_checkout_id, COALESCE(s.status, '') AS subscription_status,
 			o.amount_cents, o.teacher_split_pct, o.teacher_amount_cents, o.platform_amount_cents,
+			COALESCE(NULLIF(o.payout_status, ''), 'pending') AS payout_status, o.settled_at, o.payout_reference,
 			o.currency, o.status, o.paid_at, o.created_at,
 			COUNT(*) OVER (PARTITION BY o.user_id, p.product_type, COALESCE(p.course_id, '')) AS attempts,
 			ROW_NUMBER() OVER (
@@ -276,6 +395,7 @@ func (r *MySQLBillingRepository) ListAdminBillingPayments(ctx context.Context, i
 			) AS rn`).
 		Joins("JOIN products p ON p.id = o.product_id").
 		Joins("LEFT JOIN courses c ON c.id = p.course_id").
+		Joins("LEFT JOIN users t ON t.id = c.created_by").
 		Joins("LEFT JOIN subscriptions s ON s.provider_subscription_id = o.provider_checkout_id").
 		Joins("LEFT JOIN users u ON u.id = o.user_id").
 		Where("o.provider = ?", "paypal")
@@ -286,8 +406,10 @@ func (r *MySQLBillingRepository) ListAdminBillingPayments(ctx context.Context, i
 	if err := r.db.WithContext(ctx).
 		Table("(?) AS ranked", innerQuery).
 		Select(`id, user_id, user_name, user_email, product_type, product_title,
+			course_id, teacher_id, teacher_name,
 			provider, provider_checkout_id, subscription_status,
 			amount_cents, teacher_split_pct, teacher_amount_cents, platform_amount_cents,
+			payout_status, settled_at, payout_reference,
 			currency, status, paid_at, created_at, attempts`).
 		Where("rn = 1").
 		Order("created_at DESC").
