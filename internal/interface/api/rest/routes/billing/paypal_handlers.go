@@ -146,9 +146,9 @@ func (r *BillingRouter) ConfirmPayPalSubscription(c *echo.Context) error {
 	plans, _ := loadMonetizationConfigs(ctx, r.settingRepo, false)
 	subStatus := "active"
 	trialDays := 0
-	if !usedTrial && plans.TrialDays > 0 {
+	if details.InTrial || (!usedTrial && plans.TrialDays > 0) {
 		subStatus = "trialing"
-		trialDays = plans.TrialDays
+		trialDays = effectiveTrialDays(plans)
 	}
 	err = r.store.ActivatePayPalSubscription(ctx, infraRepo.PayPalActivateParams{
 		UserID:         userID,

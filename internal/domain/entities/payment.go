@@ -64,15 +64,18 @@ type Order struct {
 	ID                 string        `gorm:"type:varchar(36);primaryKey" json:"id"`
 	UserID             string        `gorm:"type:varchar(36);not null;index:idx_orders_user,priority:1;uniqueIndex:idx_orders_user_idempotency,priority:1" json:"user_id"`
 	ProductID          string        `gorm:"type:varchar(36);not null;index" json:"product_id"`
-	Provider           string        `gorm:"type:varchar(40);default:'paypal';not null" json:"provider"`
+	Provider           string        `gorm:"type:varchar(40);default:'paypal';not null;index:idx_orders_provider_status,priority:1" json:"provider"`
 	ProviderCheckoutID *string       `gorm:"type:varchar(255);uniqueIndex" json:"provider_checkout_id"`
-	ProviderPaymentID  *string       `gorm:"type:varchar(255)" json:"provider_payment_id"`
-	AmountCents        int           `gorm:"not null" json:"amount_cents"`
-	Currency           string        `gorm:"type:char(3);default:'PEN';not null" json:"currency"`
-	Status             PaymentStatus `gorm:"type:varchar(20);default:'pending';not null;index:idx_orders_status,priority:1" json:"status"`
+	ProviderPaymentID   *string       `gorm:"type:varchar(255)" json:"provider_payment_id"`
+	AmountCents         int           `gorm:"not null" json:"amount_cents"`
+	TeacherSplitPct     int           `gorm:"default:0;not null" json:"teacher_split_pct"`
+	TeacherAmountCents  int           `gorm:"default:0;not null" json:"teacher_amount_cents"`
+	PlatformAmountCents int           `gorm:"default:0;not null" json:"platform_amount_cents"`
+	Currency            string        `gorm:"type:char(3);default:'PEN';not null" json:"currency"`
+	Status             PaymentStatus `gorm:"type:varchar(20);default:'pending';not null;index:idx_orders_status,priority:1;index:idx_orders_provider_status,priority:2" json:"status"`
 	IdempotencyKey     *string       `gorm:"type:varchar(255);uniqueIndex:idx_orders_user_idempotency,priority:2" json:"idempotency_key"`
 	PaidAt             *time.Time    `json:"paid_at"`
-	CreatedAt          time.Time     `gorm:"index:idx_orders_user,priority:2;index:idx_orders_status,priority:2" json:"created_at"`
+	CreatedAt          time.Time     `gorm:"index:idx_orders_user,priority:2;index:idx_orders_status,priority:2;index:idx_orders_provider_status,priority:3" json:"created_at"`
 	UpdatedAt          time.Time     `json:"updated_at"`
 
 	User    *User    `gorm:"foreignKey:UserID;constraint:OnDelete:RESTRICT" json:"user,omitempty"`

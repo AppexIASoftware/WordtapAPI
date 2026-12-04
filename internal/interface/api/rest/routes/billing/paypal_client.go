@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -33,6 +34,7 @@ type PayPalSubscriptionDetails struct {
 	ID              string
 	Status          string
 	CustomID        string
+	InTrial         bool
 	NextBillingTime *time.Time
 }
 
@@ -161,15 +163,44 @@ func (c *HTTPPayPalClient) GetSubscription(ctx context.Context, subscriptionID s
 		CustomID    string `json:"custom_id"`
 		BillingInfo struct {
 			NextBillingTime string `json:"next_billing_time"`
+			LastPayment     *struct {
+				Amount struct {
+					Value string `json:"value"`
+				} `json:"amount"`
+			} `json:"last_payment"`
+			CycleExecutions []struct {
+				TenureType      string `json:"tenure_type"`
+				CyclesCompleted int    `json:"cycles_completed"`
+				CyclesRemaining int    `json:"cycles_remaining"`
+			} `json:"cycle_executions"`
 		} `json:"billing_info"`
 	}
 	if err := c.doJSON(ctx, http.MethodGet, "/v1/billing/subscriptions/"+strings.TrimSpace(subscriptionID), token, nil, &res); err != nil {
 		return nil, err
 	}
+	hasTrialCycle := false
+	regularCompleted := 0
+	for _, cy := range res.BillingInfo.CycleExecutions {
+		switch strings.ToUpper(strings.TrimSpace(cy.TenureType)) {
+		case "TRIAL":
+			if cy.CyclesCompleted > 0 || cy.CyclesRemaining > 0 {
+				hasTrialCycle = true
+			}
+		case "REGULAR":
+			regularCompleted += cy.CyclesCompleted
+		}
+	}
+	lastPaidPositive := false
+	if res.BillingInfo.LastPayment != nil {
+		if v, pErr := strconv.ParseFloat(strings.TrimSpace(res.BillingInfo.LastPayment.Amount.Value), 64); pErr == nil && v > 0 {
+			lastPaidPositive = true
+		}
+	}
 	out := &PayPalSubscriptionDetails{
 		ID:       res.ID,
 		Status:   strings.ToUpper(strings.TrimSpace(res.Status)),
 		CustomID: strings.TrimSpace(res.CustomID),
+		InTrial:  hasTrialCycle && regularCompleted == 0 && !lastPaidPositive,
 	}
 	if ts := strings.TrimSpace(res.BillingInfo.NextBillingTime); ts != "" {
 		if parsed, pErr := time.Parse(time.RFC3339, ts); pErr == nil {

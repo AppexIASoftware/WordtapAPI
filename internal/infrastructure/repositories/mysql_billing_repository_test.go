@@ -89,6 +89,9 @@ func TestMySQLBillingRepository_CreateCourseOrderAndPayPalWebhooks(t *testing.T)
 		if order.Currency != entities.CurrencyPEN || order.AmountCents != 2990 || order.Provider != "paypal" {
 			t.Fatalf("expected 2990 PEN order via paypal, got %+v", order)
 		}
+		if order.TeacherSplitPct != 70 || order.TeacherAmountCents != 2093 || order.PlatformAmountCents != 897 {
+			t.Fatalf("expected 70/30 split snapshot (2093/897), got %+v", order)
+		}
 		if !hasQueryContaining(state.queries, "FOR UPDATE") || !hasPrefixEvent(state.events, "COMMIT") {
 			t.Fatalf("expected FOR UPDATE and COMMIT, events=%v", state.events)
 		}

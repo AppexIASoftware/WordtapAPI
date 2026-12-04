@@ -2,6 +2,7 @@ package repositories
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -46,9 +47,12 @@ type AdminMonetizationCourseRow struct {
 	AccessTier   entities.AccessTier `json:"access_tier"`
 	PriceCents   int                 `json:"price_cents"`
 	Currency     string              `json:"currency"`
-	Sales        int64               `json:"sales"`
-	RevenueCents int64               `json:"revenue_cents"`
-	AuthorName   string              `json:"author_name"`
+	Sales                int64               `json:"sales"`
+	RevenueCents         int64               `json:"revenue_cents"`
+	TeacherRevenueCents  int64               `json:"teacher_revenue_cents"`
+	PlatformRevenueCents int64               `json:"platform_revenue_cents"`
+	AuthorID             string              `json:"author_id"`
+	AuthorName           string              `json:"author_name"`
 }
 
 type MySQLBillingRepository struct{ db *gorm.DB }
@@ -184,13 +188,34 @@ func (r *MySQLBillingRepository) CreateCourseOrder(ctx context.Context, userID, 
 		if err != nil {
 			return err
 		}
+		splitPct := resolveTeacherSplitPctTx(tx)
+		teacherCents := (course.PriceCents * splitPct) / 100
+		platformCents := course.PriceCents - teacherCents
 		out = newPendingOrder(userID, prod.ID, provider, course.PriceCents, entities.CurrencyPEN, key)
+		out.TeacherSplitPct = splitPct
+		out.TeacherAmountCents = teacherCents
+		out.PlatformAmountCents = platformCents
 		return tx.Create(&out).Error
 	})
 	if err != nil {
 		return nil, err
 	}
 	return &out, nil
+}
+
+func resolveTeacherSplitPctTx(tx *gorm.DB) int {
+	const defaultSplit = 70
+	var setting entities.PlatformSetting
+	if err := tx.Where("`key` = ?", "monetization_plans_config").First(&setting).Error; err != nil || strings.TrimSpace(setting.Value) == "" {
+		return defaultSplit
+	}
+	var cfg struct {
+		TeacherSplit int `json:"teacherSplit"`
+	}
+	if err := json.Unmarshal([]byte(setting.Value), &cfg); err != nil || cfg.TeacherSplit <= 0 || cfg.TeacherSplit > 100 {
+		return defaultSplit
+	}
+	return cfg.TeacherSplit
 }
 
 func (r *MySQLBillingRepository) CreateSubscriptionOrder(ctx context.Context, userID, provider string, priceCents int, idempotencyKey string) (*entities.Order, error) {
