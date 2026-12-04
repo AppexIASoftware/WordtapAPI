@@ -167,14 +167,17 @@ func (r *MySQLBillingRepository) ListMonetizationOverviewCourses(ctx context.Con
 	query := r.db.WithContext(ctx).
 		Table("courses c").
 		Select(`c.id, c.title, c.level, c.access_tier, c.price_cents, c.currency,
+			COALESCE(c.created_by, '') AS author_id,
 			COALESCE(u.name, '') AS author_name,
 			COUNT(o.id) AS sales,
-			COALESCE(SUM(o.amount_cents), 0) AS revenue_cents`).
+			COALESCE(SUM(o.amount_cents), 0) AS revenue_cents,
+			COALESCE(SUM(o.teacher_amount_cents), 0) AS teacher_revenue_cents,
+			COALESCE(SUM(o.platform_amount_cents), 0) AS platform_revenue_cents`).
 		Joins("LEFT JOIN users u ON u.id = c.created_by").
 		Joins("LEFT JOIN products p ON p.course_id = c.id").
-		Joins("LEFT JOIN orders o ON o.product_id = p.id AND o.status = ?", entities.PaymentStatusApproved).
+		Joins("LEFT JOIN orders o ON o.product_id = p.id AND o.status = ? AND o.provider = ?", entities.PaymentStatusApproved, "paypal").
 		Where("c.owner_type = ?", entities.OwnerTypeTeacher).
-		Group("c.id, c.title, c.level, c.access_tier, c.price_cents, c.currency, u.name").
+		Group("c.id, c.title, c.level, c.access_tier, c.price_cents, c.currency, c.created_by, u.name").
 		Order("revenue_cents DESC, c.created_at DESC")
 
 	if strings.TrimSpace(instructorID) != "" {

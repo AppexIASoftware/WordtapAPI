@@ -357,6 +357,17 @@ func TestPayPalSubscriptionFlowAndAdminPayments(t *testing.T) {
 		t.Fatalf("expected confirmed trialing subscription, code=%d body=%s activate=%+v", recConfirm.Code, recConfirm.Body.String(), store.lastActivate)
 	}
 
+	// 4b. Confirm subscription still respects PayPal InTrial=true even if webhook arrived first (usedTrial=true)
+	store.usedTrial = true
+	pp.details = &billing.PayPalSubscriptionDetails{ID: "I-PP-123", Status: "ACTIVE", CustomID: "ord-sub", InTrial: true}
+	reqConfirmTrial := httptest.NewRequest(http.MethodPost, "/api/v1/billing/paypal/confirm", bytes.NewBufferString(`{"subscription_id":"I-PP-123"}`))
+	reqConfirmTrial.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	recConfirmTrial := httptest.NewRecorder()
+	e.ServeHTTP(recConfirmTrial, reqConfirmTrial)
+	if recConfirmTrial.Code != http.StatusOK || store.lastActivate.Status != "trialing" {
+		t.Fatalf("expected trialing when PayPal InTrial=true even with usedTrial=true, code=%d activate=%+v", recConfirmTrial.Code, store.lastActivate)
+	}
+
 	// 5. Pending PayPal approval returns 409
 	pp.details = &billing.PayPalSubscriptionDetails{ID: "I-PP-123", Status: "APPROVAL_PENDING"}
 	reqPending := httptest.NewRequest(http.MethodPost, "/api/v1/billing/paypal/confirm", bytes.NewBufferString(`{"subscription_id":"I-PP-123"}`))
@@ -385,5 +396,30 @@ func TestPayPalSubscriptionFlowAndAdminPayments(t *testing.T) {
 	e.ServeHTTP(recPay, reqPay)
 	if recPay.Code != http.StatusOK {
 		t.Fatalf("expected 200 admin payments, got %d", recPay.Code)
+	}
+
+	// 8. Teacher financial detail endpoint enforces RBAC and returns teacher-scoped courses + payments
+	store.courses = []infraRepo.AdminMonetizationCourseRow{
+		{ID: "c-1", Title: "Curso A", AuthorID: "tch-1", AuthorName: "Profe Ana", Level: "A1", AccessTier: entities.AccessTierCourse, PriceCents: 3000, Currency: entities.CurrencyPEN},
+	}
+	reqTchDetail := httptest.NewRequest(http.MethodGet, "/api/v1/admin/monetization/teachers/tch-1", nil)
+	reqTchDetail.Header.Set("X-Test-Role", string(entities.RoleAdmin))
+	recTchDetail := httptest.NewRecorder()
+	e.ServeHTTP(recTchDetail, reqTchDetail)
+	if recTchDetail.Code != http.StatusOK || store.lastTeacher != "tch-1" {
+		t.Fatalf("expected 200 teacher detail scoped to tch-1, code=%d teacher=%q", recTchDetail.Code, store.lastTeacher)
+	}
+	var tchDetail map[string]any
+	_ = json.Unmarshal(recTchDetail.Body.Bytes(), &tchDetail)
+	if tchDetail["teacher_name"] != "Profe Ana" {
+		t.Fatalf("expected teacher_name=Profe Ana, got %+v", tchDetail)
+	}
+
+	reqTchForbidden := httptest.NewRequest(http.MethodGet, "/api/v1/admin/monetization/teachers/other-tch", nil)
+	reqTchForbidden.Header.Set("X-Test-Role", string(entities.RoleInstructor))
+	recTchForbidden := httptest.NewRecorder()
+	e.ServeHTTP(recTchForbidden, reqTchForbidden)
+	if recTchForbidden.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 when instructor queries another teacher's finance detail, got %d", recTchForbidden.Code)
 	}
 }

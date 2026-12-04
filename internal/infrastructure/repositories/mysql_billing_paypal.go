@@ -44,19 +44,26 @@ type AdminBillingPaymentRow struct {
 	ProductTitle       string     `json:"product_title"`
 	Provider           string     `json:"provider"`
 	ProviderCheckoutID *string    `json:"provider_checkout_id,omitempty"`
-	AmountCents        int        `json:"amount_cents"`
-	Currency           string     `json:"currency"`
-	Status             string     `json:"status"`
-	PaidAt             *time.Time `json:"paid_at,omitempty"`
-	CreatedAt          time.Time  `json:"created_at"`
+	SubscriptionStatus  string     `json:"subscription_status,omitempty"`
+	AmountCents         int        `json:"amount_cents"`
+	TeacherSplitPct     int        `json:"teacher_split_pct,omitempty"`
+	TeacherAmountCents  int        `json:"teacher_amount_cents,omitempty"`
+	PlatformAmountCents int        `json:"platform_amount_cents,omitempty"`
+	Currency            string     `json:"currency"`
+	Status              string     `json:"status"`
+	Attempts            int        `json:"attempts,omitempty"`
+	PaidAt              *time.Time `json:"paid_at,omitempty"`
+	CreatedAt           time.Time  `json:"created_at"`
 }
 
 type AdminBillingPaymentsSummary struct {
-	ActiveSubscriptions   int64                    `json:"active_subscriptions"`
-	TrialingSubscriptions int64                    `json:"trialing_subscriptions"`
-	TotalApprovedPenCents int64                    `json:"total_approved_pen_cents"`
-	TotalApprovedUsdCents int64                    `json:"total_approved_usd_cents"`
-	Payments              []AdminBillingPaymentRow `json:"payments"`
+	ActiveSubscriptions           int64                    `json:"active_subscriptions"`
+	TrialingSubscriptions         int64                    `json:"trialing_subscriptions"`
+	TotalApprovedPenCents         int64                    `json:"total_approved_pen_cents"`
+	TotalApprovedTeacherPenCents  int64                    `json:"total_approved_teacher_pen_cents"`
+	TotalApprovedPlatformPenCents int64                    `json:"total_approved_platform_pen_cents"`
+	TotalApprovedUsdCents         int64                    `json:"total_approved_usd_cents"`
+	Payments                      []AdminBillingPaymentRow `json:"payments"`
 }
 
 func (r *MySQLBillingRepository) HasUsedTrial(ctx context.Context, userID string) (bool, error) {
@@ -117,8 +124,14 @@ func (r *MySQLBillingRepository) ActivatePayPalSubscription(ctx context.Context,
 		if err := tx.First(&prod, "id = ?", order.ProductID).Error; err != nil {
 			return err
 		}
-		if err := upsertPayPalSubscriptionTx(tx, order.UserID, prod.ID, subID, subStatus, now, periodEnd); err != nil {
+		if err := upsertPayPalSubscriptionTx(tx, order.UserID, prod.ID, subID, subStatus, now, periodEnd, false); err != nil {
 			return err
+		}
+		if subStatus == "trialing" && order.AmountCents != 0 {
+			if err := tx.Model(order).Updates(map[string]any{"amount_cents": 0, "updated_at": now}).Error; err != nil {
+				return err
+			}
+			order.AmountCents = 0
 		}
 		return approveOrderWithPeriodTx(tx, order, &prod, params.PaymentID, &periodEnd, true, now)
 	})
@@ -162,7 +175,8 @@ func (r *MySQLBillingRepository) SyncPayPalSubscriptionWebhook(ctx context.Conte
 				if subStatus == "" {
 					subStatus = "active"
 				}
-				if err := upsertPayPalSubscriptionTx(tx, order.UserID, prod.ID, strings.TrimSpace(params.SubscriptionID), subStatus, now, periodEnd); err != nil {
+				preserveTrial := !strings.EqualFold(params.EventType, "PAYMENT.SALE.COMPLETED")
+				if err := upsertPayPalSubscriptionTx(tx, order.UserID, prod.ID, strings.TrimSpace(params.SubscriptionID), subStatus, now, periodEnd, preserveTrial); err != nil {
 					return err
 				}
 			}
@@ -209,46 +223,97 @@ func (r *MySQLBillingRepository) ListAdminBillingPayments(ctx context.Context, i
 		}
 	}
 
-	q := r.db.WithContext(ctx).
+	baseOrders := r.db.WithContext(ctx).
+		Table("orders o").
+		Joins("JOIN products p ON p.id = o.product_id").
+		Joins("LEFT JOIN courses c ON c.id = p.course_id").
+		Joins("LEFT JOIN subscriptions s ON s.provider_subscription_id = o.provider_checkout_id").
+		Where("o.provider = ?", "paypal")
+	if scoped {
+		baseOrders = baseOrders.Where("c.created_by = ?", strings.TrimSpace(instructorID))
+	}
+
+	var totals struct {
+		UsdCents         int64 `gorm:"column:usd_cents"`
+		PenCents         int64 `gorm:"column:pen_cents"`
+		TeacherPenCents  int64 `gorm:"column:teacher_pen_cents"`
+		PlatformPenCents int64 `gorm:"column:platform_pen_cents"`
+	}
+	if err := baseOrders.Session(&gorm.Session{}).
+		Select(`COALESCE(SUM(CASE WHEN UPPER(o.currency) = 'USD' AND COALESCE(s.status, '') <> 'trialing' THEN o.amount_cents ELSE 0 END), 0) AS usd_cents,
+			COALESCE(SUM(CASE WHEN UPPER(o.currency) <> 'USD' THEN o.amount_cents ELSE 0 END), 0) AS pen_cents,
+			COALESCE(SUM(CASE WHEN UPPER(o.currency) <> 'USD' THEN o.teacher_amount_cents ELSE 0 END), 0) AS teacher_pen_cents,
+			COALESCE(SUM(CASE WHEN UPPER(o.currency) <> 'USD' THEN o.platform_amount_cents ELSE 0 END), 0) AS platform_pen_cents`).
+		Where("o.status = ?", entities.PaymentStatusApproved).
+		Scan(&totals).Error; err != nil {
+		return nil, err
+	}
+	out.TotalApprovedUsdCents = totals.UsdCents
+	out.TotalApprovedPenCents = totals.PenCents
+	out.TotalApprovedTeacherPenCents = totals.TeacherPenCents
+	out.TotalApprovedPlatformPenCents = totals.PlatformPenCents
+
+	innerQuery := r.db.WithContext(ctx).
 		Table("orders o").
 		Select(`o.id, o.user_id, COALESCE(u.name, '') AS user_name, COALESCE(u.email, '') AS user_email,
 			p.product_type, COALESCE(NULLIF(c.title, ''), p.name) AS product_title,
-			o.provider, o.provider_checkout_id, o.amount_cents, o.currency, o.status, o.paid_at, o.created_at`).
+			o.provider, o.provider_checkout_id, COALESCE(s.status, '') AS subscription_status,
+			o.amount_cents, o.teacher_split_pct, o.teacher_amount_cents, o.platform_amount_cents,
+			o.currency, o.status, o.paid_at, o.created_at,
+			COUNT(*) OVER (PARTITION BY o.user_id, p.product_type, COALESCE(p.course_id, '')) AS attempts,
+			ROW_NUMBER() OVER (
+				PARTITION BY o.user_id, p.product_type, COALESCE(p.course_id, '')
+				ORDER BY (
+					CASE
+						WHEN LOWER(COALESCE(s.status, '')) = 'active' AND o.status = 'approved' THEN 5
+						WHEN LOWER(COALESCE(s.status, '')) = 'trialing' THEN 4
+						WHEN o.status = 'approved' THEN 3
+						WHEN o.status = 'pending' THEN 2
+						WHEN o.status = 'failed' THEN 1
+						ELSE 0
+					END
+				) DESC, o.created_at DESC
+			) AS rn`).
 		Joins("JOIN products p ON p.id = o.product_id").
 		Joins("LEFT JOIN courses c ON c.id = p.course_id").
+		Joins("LEFT JOIN subscriptions s ON s.provider_subscription_id = o.provider_checkout_id").
 		Joins("LEFT JOIN users u ON u.id = o.user_id").
-		Order("o.created_at DESC").
-		Limit(limit)
+		Where("o.provider = ?", "paypal")
 	if scoped {
-		q = q.Where("c.created_by = ?", strings.TrimSpace(instructorID))
-	}
-	if err := q.Scan(&out.Payments).Error; err != nil {
-		return nil, err
+		innerQuery = innerQuery.Where("c.created_by = ?", strings.TrimSpace(instructorID))
 	}
 
-	for _, row := range out.Payments {
-		if row.Status != string(entities.PaymentStatusApproved) {
-			continue
-		}
-		if strings.EqualFold(row.Currency, entities.CurrencyUSD) {
-			out.TotalApprovedUsdCents += int64(row.AmountCents)
-		} else {
-			out.TotalApprovedPenCents += int64(row.AmountCents)
-		}
+	if err := r.db.WithContext(ctx).
+		Table("(?) AS ranked", innerQuery).
+		Select(`id, user_id, user_name, user_email, product_type, product_title,
+			provider, provider_checkout_id, subscription_status,
+			amount_cents, teacher_split_pct, teacher_amount_cents, platform_amount_cents,
+			currency, status, paid_at, created_at, attempts`).
+		Where("rn = 1").
+		Order("created_at DESC").
+		Limit(limit).
+		Scan(&out.Payments).Error; err != nil {
+		return nil, err
 	}
 	return out, nil
 }
 
-func upsertPayPalSubscriptionTx(tx *gorm.DB, userID, productID, providerSubID, status string, now, periodEnd time.Time) error {
+func upsertPayPalSubscriptionTx(tx *gorm.DB, userID, productID, providerSubID, status string, now, periodEnd time.Time, preserveTrial bool) error {
 	var sub entities.Subscription
 	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
 		Where("provider_subscription_id = ?", providerSubID).
 		First(&sub).Error
 	if err == nil {
+		nextStatus := status
+		nextPeriodEnd := periodEnd
+		if preserveTrial && sub.Status == "trialing" && sub.CurrentPeriodEnd != nil && sub.CurrentPeriodEnd.After(now) {
+			nextStatus = "trialing"
+			nextPeriodEnd = *sub.CurrentPeriodEnd
+		}
 		return tx.Model(&sub).Updates(map[string]any{
-			"status":               status,
+			"status":               nextStatus,
 			"current_period_start": &now,
-			"current_period_end":   &periodEnd,
+			"current_period_end":   &nextPeriodEnd,
 			"updated_at":           now,
 		}).Error
 	}

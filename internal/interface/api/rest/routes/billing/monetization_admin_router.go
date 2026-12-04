@@ -55,24 +55,32 @@ func NewMonetizationAdminRouter(store MonetizationOverviewStore, settingRepo dom
 func (r *MonetizationAdminRouter) RegisterRoutes(v1 *echo.Group, authMiddleware, instructorOrAdmin echo.MiddlewareFunc) {
 	v1.GET("/admin/monetization/overview", r.GetOverview, authMiddleware, instructorOrAdmin)
 	v1.GET("/admin/monetization/payments", r.GetPayments, authMiddleware, instructorOrAdmin)
+	v1.GET("/admin/monetization/teachers/:teacherId", r.GetTeacherDetail, authMiddleware, instructorOrAdmin)
 }
 
-func (r *MonetizationAdminRouter) GetPayments(c *echo.Context) error {
+func adminActorScope(c *echo.Context) (string, string, entities.UserRole, error) {
 	rawUserID, _ := c.Get("user_id").(string)
 	userID := strings.TrimSpace(rawUserID)
 	if userID == "" {
-		return response.Fail(c, http.StatusUnauthorized, "Sesión no válida.")
+		return "", "", "", response.Fail(c, http.StatusUnauthorized, "Sesión no válida.")
 	}
 	roleStr, _ := c.Get("user_role").(string)
 	role := entities.UserRole(strings.ToLower(strings.TrimSpace(roleStr)))
-
 	scopedTeacherID := ""
 	if role == entities.RoleInstructor {
 		scopedTeacherID = userID
 	}
+	return userID, scopedTeacherID, role, nil
+}
+
+func (r *MonetizationAdminRouter) GetPayments(c *echo.Context) error {
+	_, scopedTeacherID, _, err := adminActorScope(c)
+	if err != nil {
+		return err
+	}
 	limit := 30
 	if rawLimit := strings.TrimSpace(c.QueryParam("limit")); rawLimit != "" {
-		if parsed, err := strconv.Atoi(rawLimit); err == nil && parsed > 0 && parsed <= 100 {
+		if parsed, pErr := strconv.Atoi(rawLimit); pErr == nil && parsed > 0 && parsed <= 100 {
 			limit = parsed
 		}
 	}
@@ -84,17 +92,9 @@ func (r *MonetizationAdminRouter) GetPayments(c *echo.Context) error {
 }
 
 func (r *MonetizationAdminRouter) GetOverview(c *echo.Context) error {
-	rawUserID, _ := c.Get("user_id").(string)
-	userID := strings.TrimSpace(rawUserID)
-	if userID == "" {
-		return response.Fail(c, http.StatusUnauthorized, "Sesión no válida.")
-	}
-	roleStr, _ := c.Get("user_role").(string)
-	role := entities.UserRole(strings.ToLower(strings.TrimSpace(roleStr)))
-
-	scopedTeacherID := ""
-	if role == entities.RoleInstructor {
-		scopedTeacherID = userID
+	_, scopedTeacherID, role, err := adminActorScope(c)
+	if err != nil {
+		return err
 	}
 
 	ctx := c.Request().Context()
@@ -110,6 +110,45 @@ func (r *MonetizationAdminRouter) GetOverview(c *echo.Context) error {
 		"plans_config": plans,
 		"admob_config": admob,
 		"courses":      courses,
+	})
+}
+
+func (r *MonetizationAdminRouter) GetTeacherDetail(c *echo.Context) error {
+	userID, _, role, err := adminActorScope(c)
+	if err != nil {
+		return err
+	}
+	teacherID := strings.TrimSpace(c.Param("teacherId"))
+	if teacherID == "" {
+		return response.Fail(c, http.StatusBadRequest, "Identificador de docente requerido.")
+	}
+	if role == entities.RoleInstructor && teacherID != userID {
+		return response.Fail(c, http.StatusForbidden, "No tienes permiso para ver las finanzas de otro docente.")
+	}
+
+	ctx := c.Request().Context()
+	plans, _ := loadMonetizationConfigs(ctx, r.settingRepo, false)
+	courses, err := r.store.ListMonetizationOverviewCourses(ctx, teacherID)
+	if err != nil {
+		return response.Error(c, http.StatusInternalServerError, "No se pudieron cargar los cursos del docente.", err)
+	}
+	paymentsSummary, err := r.store.ListAdminBillingPayments(ctx, teacherID, 50)
+	if err != nil {
+		return response.Error(c, http.StatusInternalServerError, "No se pudieron cargar los pagos del docente.", err)
+	}
+
+	teacherName := ""
+	if len(courses) > 0 {
+		teacherName = courses[0].AuthorName
+	}
+
+	return c.JSON(http.StatusOK, map[string]any{
+		"teacher_id":       teacherID,
+		"teacher_name":     teacherName,
+		"currency":         entities.CurrencyPEN,
+		"plans_config":     plans,
+		"courses":          courses,
+		"payments_summary": paymentsSummary,
 	})
 }
 
