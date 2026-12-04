@@ -207,7 +207,7 @@ func (r *MySQLTeacherStudentRepository) populateScopedSM2Summary(
 			COALESCE(SUM(CASE WHEN uv.repetition_number >= 3 AND uv.interval_days >= 7 THEN 1 ELSE 0 END), 0) AS mastered_count,
 			COALESCE(SUM(uv.times_seen), 0) AS total_seen,
 			COALESCE(SUM(uv.times_correct), 0) AS total_correct`).
-		Where("uv.user_id = ?", studentID).
+		Where("uv.user_id = ? AND uv.times_seen > 0", studentID).
 		Scan(&sm2Agg).Error; err != nil {
 		return err
 	}

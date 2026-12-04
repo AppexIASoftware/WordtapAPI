@@ -37,6 +37,7 @@ type Classroom struct {
 	Stumbles                  []StudentStumble      `gorm:"foreignKey:ClassroomID;constraint:OnDelete:CASCADE" json:"stumbles,omitempty"`
 	StudentDueWords           int                   `gorm:"-" json:"-"`
 	StudentDifficultWords     int                   `gorm:"-" json:"-"`
+	StudentPendingWords       int                   `gorm:"-" json:"-"`
 	StudentCompletedLessonIDs map[string]bool       `gorm:"-" json:"-"`
 }
 
@@ -73,6 +74,7 @@ type ClassroomEnrollment struct {
 	WordsMastered int        `gorm:"default:0;not null" json:"words_mastered"`
 	AccuracyPct   int        `gorm:"default:0;not null" json:"accuracy_pct"`
 	StreakDays    int        `gorm:"default:0;not null" json:"streak_days"`
+	HasActivity   bool       `gorm:"-" json:"-"`
 
 	// Relaciones
 	Classroom *Classroom `gorm:"foreignKey:ClassroomID" json:"classroom,omitempty"`

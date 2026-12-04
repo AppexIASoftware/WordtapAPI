@@ -110,7 +110,7 @@ func queryStudentVocabulary(
 		Table("user_vocabularies uv").
 		Joins("LEFT JOIN content_bank_items cbi ON cbi.id = uv.content_bank_item_id").
 		Joins("LEFT JOIN vocabulary_items vi ON vi.id = uv.vocabulary_item_id").
-		Where("uv.user_id = ? AND COALESCE(NULLIF(cbi.target_text, ''), NULLIF(vi.english, ''), '') <> ''", studentID)
+		Where("uv.user_id = ? AND uv.times_seen > 0 AND COALESCE(NULLIF(cbi.target_text, ''), NULLIF(vi.english, ''), '') <> ''", studentID)
 
 	if scopeFn != nil {
 		base = scopeFn(base)

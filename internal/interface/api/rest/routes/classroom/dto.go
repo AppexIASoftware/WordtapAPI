@@ -133,6 +133,7 @@ func formatEnrolledStudents(classroom *entities.Classroom) ([]map[string]any, in
 			"streak":      fmt.Sprintf("%d días", enr.StreakDays),
 			"words":       enr.WordsMastered,
 			"accuracy":    fmt.Sprintf("%d%%", enr.AccuracyPct),
+			"hasActivity": enr.HasActivity,
 			"enrolledAt":  enr.EnrolledAt.Format("02 Jan 2006"),
 			"lastActive":  formatLastActive(enr.LastActiveAt),
 			"payStatus":   payStatus,

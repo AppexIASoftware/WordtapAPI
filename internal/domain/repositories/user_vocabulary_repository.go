@@ -42,6 +42,7 @@ type ReviewInsightsQueryOptions struct {
 type ReviewInsightsSummary struct {
 	DueCount       int `json:"due_count"`
 	DifficultCount int `json:"difficult_count"`
+	PendingCount   int `json:"pending_count"`
 	MasteredCount  int `json:"mastered_count"`
 	TotalTracked   int `json:"total_tracked"`
 	AccuracyPct    int `json:"accuracy_pct"`

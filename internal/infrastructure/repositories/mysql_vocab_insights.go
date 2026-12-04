@@ -39,15 +39,16 @@ func (r *MySQLUserVocabularyRepository) GetReviewInsights(
 		asOf = time.Now().UTC()
 	}
 
-	summaryBase := r.db.WithContext(ctx).Table("user_vocabularies uv").Where("uv.user_id = ?", opts.UserID)
+	summaryBase := r.db.WithContext(ctx).Table("user_vocabularies uv").Where("uv.user_id = ? AND uv.times_seen > 0", opts.UserID)
 	if len(courseIDs) > 0 {
-		summaryBase = scopeVocabToCourses(courseIDs)(summaryBase)
+		summaryBase = scopeAccessibleVocabToCourses(courseIDs, asOf)(summaryBase)
 	}
 
 	var agg struct {
 		TotalTracked   int `gorm:"column:total_tracked"`
 		DueCount       int `gorm:"column:due_count"`
 		DifficultCount int `gorm:"column:difficult_count"`
+		PendingCount   int `gorm:"column:pending_count"`
 		MasteredCount  int `gorm:"column:mastered_count"`
 		TotalSeen      int `gorm:"column:total_seen"`
 		TotalCorrect   int `gorm:"column:total_correct"`
@@ -55,9 +56,10 @@ func (r *MySQLUserVocabularyRepository) GetReviewInsights(
 	err = summaryBase.Select(`COALESCE(SUM(1), 0) AS total_tracked,
 		COALESCE(SUM(CASE WHEN uv.next_review_date IS NULL OR uv.next_review_date <= ? THEN 1 ELSE 0 END), 0) AS due_count,
 		COALESCE(SUM(CASE WHEN (uv.is_difficult = 1 OR uv.ease_factor < 2.3) AND NOT (uv.repetition_number >= 3 AND uv.interval_days >= 7) THEN 1 ELSE 0 END), 0) AS difficult_count,
+		COALESCE(SUM(CASE WHEN (uv.next_review_date IS NULL OR uv.next_review_date <= ?) OR ((uv.is_difficult = 1 OR uv.ease_factor < 2.3) AND NOT (uv.repetition_number >= 3 AND uv.interval_days >= 7)) THEN 1 ELSE 0 END), 0) AS pending_count,
 		COALESCE(SUM(CASE WHEN uv.repetition_number >= 3 AND uv.interval_days >= 7 THEN 1 ELSE 0 END), 0) AS mastered_count,
 		COALESCE(SUM(uv.times_seen), 0) AS total_seen,
-		COALESCE(SUM(uv.times_correct), 0) AS total_correct`, asOf).
+		COALESCE(SUM(uv.times_correct), 0) AS total_correct`, asOf, asOf).
 		Scan(&agg).Error
 	if err != nil {
 		return nil, err
@@ -65,6 +67,7 @@ func (r *MySQLUserVocabularyRepository) GetReviewInsights(
 	out.Summary = domainRepo.ReviewInsightsSummary{
 		DueCount:       agg.DueCount,
 		DifficultCount: agg.DifficultCount,
+		PendingCount:   agg.PendingCount,
 		MasteredCount:  agg.MasteredCount,
 		TotalTracked:   agg.TotalTracked,
 		AccuracyPct:    roundedPercent(agg.TotalCorrect, agg.TotalSeen),
@@ -74,9 +77,9 @@ func (r *MySQLUserVocabularyRepository) GetReviewInsights(
 		Table("user_vocabularies uv").
 		Joins("LEFT JOIN content_bank_items cbi ON cbi.id = uv.content_bank_item_id").
 		Joins("LEFT JOIN vocabulary_items vi ON vi.id = uv.vocabulary_item_id").
-		Where("uv.user_id = ? AND COALESCE(NULLIF(cbi.target_text, ''), NULLIF(vi.english, ''), '') <> ''", opts.UserID)
+		Where("uv.user_id = ? AND uv.times_seen > 0 AND COALESCE(NULLIF(cbi.target_text, ''), NULLIF(vi.english, ''), '') <> ''", opts.UserID)
 	if len(courseIDs) > 0 {
-		itemsQ = scopeVocabToCourses(courseIDs)(itemsQ)
+		itemsQ = scopeAccessibleVocabToCourses(courseIDs, asOf)(itemsQ)
 	}
 
 	switch opts.Filter {

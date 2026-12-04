@@ -175,7 +175,7 @@ func findStrugglingStudentIDs(
 			Table("user_vocabularies uv").
 			Joins("LEFT JOIN content_bank_items cbi ON cbi.id = uv.content_bank_item_id").
 			Joins("LEFT JOIN vocabulary_items vi ON vi.id = uv.vocabulary_item_id").
-			Where("uv.user_id IN ? AND (uv.is_difficult = 1 OR uv.ease_factor < 2.3 OR uv.times_seen > uv.times_correct)", studentIDs)
+			Where("uv.user_id IN ? AND uv.times_seen > 0 AND (uv.is_difficult = 1 OR uv.ease_factor < 2.3 OR uv.times_seen > uv.times_correct)", studentIDs)
 
 		switch {
 		case len(itemIDs) > 0 && len(lowerTerms) > 0:

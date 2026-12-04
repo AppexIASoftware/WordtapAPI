@@ -151,6 +151,7 @@ func (r *MySQLClassroomRepository) enrichClassroomsDiagnostics(ctx context.Conte
 				}
 				if agg, ok := vocabAggByStudent[enr.StudentID]; ok {
 					enr.WordsMastered = agg.WordsMastered
+					enr.HasActivity = agg.TotalSeen > 0
 					if agg.TotalSeen > 0 {
 						enr.AccuracyPct = roundedPercent(agg.TotalCorrect, agg.TotalSeen)
 					} else {
@@ -159,15 +160,13 @@ func (r *MySQLClassroomRepository) enrichClassroomsDiagnostics(ctx context.Conte
 				} else {
 					enr.WordsMastered = 0
 					enr.AccuracyPct = 0
+					enr.HasActivity = false
 				}
 			}
 		}
 
 		if includeGroupStumbles {
 			stumbles, err := r.ListDynamicStumbles(ctx, &classrooms[i], "", 40)
-			if err == nil && len(stumbles) == 0 {
-				stumbles, err = r.ListDynamicStumbles(ctx, &classrooms[i], "", -1)
-			}
 			if err == nil {
 				if len(stumbles) > 6 {
 					stumbles = stumbles[:6]
@@ -246,13 +245,16 @@ func (r *MySQLClassroomRepository) enrichStudentClassroomSummary(
 			Interval    int        `gorm:"column:interval_days"`
 			NextReview  *time.Time `gorm:"column:next_review_date"`
 		}
-		if err := r.db.WithContext(ctx).
-			Table("user_vocabularies uv").
-			Select(`uv.id AS uv_id, l.course_id, uv.is_difficult, uv.ease_factor, uv.repetition_number, uv.interval_days, uv.next_review_date`).
-			Joins(`INNER JOIN lesson_items li ON ((uv.content_bank_item_id IS NOT NULL AND uv.content_bank_item_id <> '' AND li.content_bank_item_id = uv.content_bank_item_id) OR (uv.vocabulary_item_id IS NOT NULL AND uv.vocabulary_item_id <> '' AND li.vocabulary_item_id = uv.vocabulary_item_id))`).
-			Joins("INNER JOIN lessons l ON l.id = li.lesson_id").
-			Where("uv.user_id = ? AND l.course_id IN ? AND l.status = ?", studentID, courseIDs, entities.ContentStatusPublished).
-			Scan(&rows).Error; err == nil {
+		if err := applyAccessibleCourseFilter(
+			r.db.WithContext(ctx).
+				Table("user_vocabularies uv").
+				Select(`uv.id AS uv_id, l.course_id, uv.is_difficult, uv.ease_factor, uv.repetition_number, uv.interval_days, uv.next_review_date`).
+				Joins(`INNER JOIN lesson_items li ON ((uv.content_bank_item_id IS NOT NULL AND uv.content_bank_item_id <> '' AND li.content_bank_item_id = uv.content_bank_item_id) OR (uv.vocabulary_item_id IS NOT NULL AND uv.vocabulary_item_id <> '' AND li.vocabulary_item_id = uv.vocabulary_item_id))`).
+				Joins("INNER JOIN lessons l ON l.id = li.lesson_id").
+				Joins("INNER JOIN courses c ON c.id = l.course_id").
+				Where("uv.user_id = ? AND uv.times_seen > 0 AND l.course_id IN ? AND c.status = ? AND l.status = ?", studentID, courseIDs, entities.ContentStatusPublished, entities.ContentStatusPublished),
+			now,
+		).Scan(&rows).Error; err == nil {
 			for _, row := range rows {
 				mastered := row.RepNum >= 3 && row.Interval >= 7
 				due := row.NextReview == nil || !row.NextReview.After(now)
@@ -272,18 +274,22 @@ func (r *MySQLClassroomRepository) enrichStudentClassroomSummary(
 		classrooms[i].StudentCompletedLessonIDs = completedMap
 		seenDue := make(map[string]struct{})
 		seenDiff := make(map[string]struct{})
+		seenPending := make(map[string]struct{})
 		for _, cID := range assignedCourseIDs(classrooms[i]) {
 			for _, st := range byCourse[cID] {
 				if st.due {
 					seenDue[st.uvID] = struct{}{}
+					seenPending[st.uvID] = struct{}{}
 				}
 				if st.difficult {
 					seenDiff[st.uvID] = struct{}{}
+					seenPending[st.uvID] = struct{}{}
 				}
 			}
 		}
 		classrooms[i].StudentDueWords = len(seenDue)
 		classrooms[i].StudentDifficultWords = len(seenDiff)
+		classrooms[i].StudentPendingWords = len(seenPending)
 	}
 }
 

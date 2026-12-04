@@ -238,6 +238,7 @@ func formatStudentClassroomDTO(cls *entities.Classroom, studentID string, permis
 			"streakDays":          streakDays,
 			"dueWordsCount":       cls.StudentDueWords,
 			"difficultWordsCount": cls.StudentDifficultWords,
+			"pendingWordsCount":   cls.StudentPendingWords,
 		},
 		"assignedCoursesCount": len(assignedCourses),
 		"assignedCourses":      assignedCourses,
