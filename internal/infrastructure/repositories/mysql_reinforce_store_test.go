@@ -35,8 +35,8 @@ func TestResolveTermsBatchUsesBatchedLookups(t *testing.T) {
 	})
 
 	joined := strings.Join(state.queries, "\n")
-	if !strings.Contains(joined, "content_bank_items") || !strings.Contains(joined, "vocabulary_items") {
-		t.Fatalf("expected batched lookups on content_bank_items & vocabulary_items, got:\n%s", joined)
+	if !strings.Contains(joined, "content_bank_items") {
+		t.Fatalf("expected batched lookups on content_bank_items, got:\n%s", joined)
 	}
 	if len(state.queries) > 4 {
 		t.Fatalf("expected <=4 batched SQL queries regardless of term count, got %d", len(state.queries))

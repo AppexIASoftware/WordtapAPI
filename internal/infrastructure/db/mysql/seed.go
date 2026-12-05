@@ -239,20 +239,33 @@ func Seed(db *gorm.DB) error {
 		courseID = basicCourse.ID
 	}
 
-	vocabList := []entities.VocabularyItem{
-		{Spanish: "Gato", English: "Cat", Definition: stringPtr("Animal doméstico."), Status: entities.ContentStatusPublished, CategoryID: catID},
-		{Spanish: "Perro", English: "Dog", Definition: stringPtr("Animal doméstico."), Status: entities.ContentStatusPublished, CategoryID: catID},
-		{Spanish: "Casa", English: "House", Definition: stringPtr("Lugar donde vive una persona."), Status: entities.ContentStatusPublished, CategoryID: catID},
-		{Spanish: "Libro", English: "Book", Definition: stringPtr("Conjunto de páginas para leer."), Status: entities.ContentStatusPublished, CategoryID: catID},
-		{Spanish: "Agua", English: "Water", Definition: stringPtr("Líquido esencial para la vida."), Status: entities.ContentStatusPublished, CategoryID: catID},
-		{Spanish: "Comida", English: "Food", Definition: stringPtr("Alimento para consumir."), Status: entities.ContentStatusPublished, CategoryID: catID},
+	vocabList := []struct {
+		Spanish string
+		English string
+		Note    string
+	}{
+		{"Gato", "Cat", "Animal doméstico."},
+		{"Perro", "Dog", "Animal doméstico."},
+		{"Casa", "House", "Lugar donde vive una persona."},
+		{"Libro", "Book", "Conjunto de páginas para leer."},
+		{"Agua", "Water", "Líquido esencial para la vida."},
+		{"Comida", "Food", "Alimento para consumir."},
 	}
 
 	for _, v := range vocabList {
 		var count int64
-		db.Model(&entities.VocabularyItem{}).Where("spanish = ? AND english = ?", v.Spanish, v.English).Count(&count)
+		db.Model(&entities.ContentBankItem{}).Where("created_by IS NULL AND prompt_text = ? AND target_text = ?", v.Spanish, v.English).Count(&count)
 		if count == 0 {
-			if err := db.Create(&v).Error; err != nil {
+			note := v.Note
+			item := entities.ContentBankItem{
+				BankType:    "vocabulary",
+				CategoryID:  catID,
+				PromptText:  v.Spanish,
+				TargetText:  v.English,
+				Explanation: &note,
+				Status:      entities.ContentStatusPublished,
+			}
+			if err := db.Create(&item).Error; err != nil {
 				return fmt.Errorf("failed to seed vocab %s: %w", v.English, err)
 			}
 		}
@@ -299,33 +312,34 @@ func Seed(db *gorm.DB) error {
 		}
 
 		for idx, vb := range verbs {
-			var vocab entities.VocabularyItem
-			if err := db.Where("english = ?", vb.English).First(&vocab).Error; err != nil {
-				vocab = entities.VocabularyItem{
-					CategoryID:      catID,
-					Spanish:         vb.Spanish,
-					English:         vb.English,
-					Pronunciation:   stringPtr(vb.Pronounce),
-					Definition:      stringPtr(vb.Note),
-					ExampleSentence: stringPtr(vb.Example),
-					Status:          entities.ContentStatusPublished,
+			var bankItem entities.ContentBankItem
+			if err := db.Where("created_by IS NULL AND target_text = ?", vb.English).First(&bankItem).Error; err != nil {
+				exp := vb.Note + " · " + vb.Example
+				bankItem = entities.ContentBankItem{
+					BankType:    "vocabulary",
+					CategoryID:  catID,
+					PromptText:  vb.Spanish,
+					TargetText:  vb.English,
+					IPA:         stringPtr(vb.Pronounce),
+					Explanation: &exp,
+					Status:      entities.ContentStatusPublished,
 				}
-				if err := db.Create(&vocab).Error; err != nil {
+				if err := db.Create(&bankItem).Error; err != nil {
 					return fmt.Errorf("failed to seed verb %s: %w", vb.English, err)
 				}
 			}
 
 			// Asociar como ítem de la lección
 			var itemCount int64
-			db.Model(&entities.LessonItem{}).Where("lesson_id = ? AND vocabulary_item_id = ?", lesson.ID, vocab.ID).Count(&itemCount)
+			db.Model(&entities.LessonItem{}).Where("lesson_id = ? AND content_bank_item_id = ?", lesson.ID, bankItem.ID).Count(&itemCount)
 			if itemCount == 0 {
 				item := entities.LessonItem{
-					LessonID:         lesson.ID,
-					VocabularyItemID: &vocab.ID,
-					ItemType:         entities.LessonContentTypeWord,
-					ContentText:      stringPtr(vb.Note),
-					SortOrder:        idx + 1,
-					IsRequired:       true,
+					LessonID:          lesson.ID,
+					ContentBankItemID: &bankItem.ID,
+					ItemType:          entities.LessonContentTypeWord,
+					ContentText:       stringPtr(vb.Note),
+					SortOrder:         idx + 1,
+					IsRequired:        true,
 				}
 				if err := db.Create(&item).Error; err != nil {
 					return fmt.Errorf("failed to seed lesson item for verb %s: %w", vb.English, err)

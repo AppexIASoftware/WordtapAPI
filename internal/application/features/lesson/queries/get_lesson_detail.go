@@ -143,19 +143,6 @@ func (h *GetLessonDetailHandler) Handle(ctx context.Context, query GetLessonDeta
 			}
 		}
 
-		if item.VocabularyItem != nil {
-			itemDTO.Title = item.VocabularyItem.English
-			itemDTO.Translation = item.VocabularyItem.Spanish
-			if item.VocabularyItem.ExampleSentence != nil {
-				itemDTO.ExampleOrPronounce = *item.VocabularyItem.ExampleSentence
-			} else if item.VocabularyItem.Pronunciation != nil {
-				itemDTO.ExampleOrPronounce = *item.VocabularyItem.Pronunciation
-			}
-			if item.VocabularyItem.Definition != nil && itemDTO.Note == "" {
-				itemDTO.Note = *item.VocabularyItem.Definition
-			}
-		}
-
 		dto.Items = append(dto.Items, itemDTO)
 	}
 

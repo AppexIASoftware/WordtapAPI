@@ -16,29 +16,20 @@ func loadItemLinkedCourseIDs(
 	cbIDs, vocabIDs []string,
 ) (map[string][]string, error) {
 	out := make(map[string][]string)
-	if len(cbIDs) == 0 && len(vocabIDs) == 0 {
+	if len(cbIDs) == 0 {
 		return out, nil
 	}
 
 	q := db.WithContext(ctx).
 		Table("lesson_items li").
-		Select("li.content_bank_item_id, li.vocabulary_item_id, l.course_id").
+		Select("li.content_bank_item_id, l.course_id").
 		Joins("INNER JOIN lessons l ON l.id = li.lesson_id").
 		Joins("INNER JOIN courses c ON c.id = l.course_id").
-		Where("c.status = ? AND l.status = ?", entities.ContentStatusPublished, entities.ContentStatusPublished)
-
-	switch {
-	case len(cbIDs) > 0 && len(vocabIDs) > 0:
-		q = q.Where("(li.content_bank_item_id IN ? OR li.vocabulary_item_id IN ?)", cbIDs, vocabIDs)
-	case len(cbIDs) > 0:
-		q = q.Where("li.content_bank_item_id IN ?", cbIDs)
-	default:
-		q = q.Where("li.vocabulary_item_id IN ?", vocabIDs)
-	}
+		Where("c.status = ? AND l.status = ?", entities.ContentStatusPublished, entities.ContentStatusPublished).
+		Where("li.content_bank_item_id IN ?", cbIDs)
 
 	var rows []struct {
 		ContentBankItemID *string `gorm:"column:content_bank_item_id"`
-		VocabularyItemID  *string `gorm:"column:vocabulary_item_id"`
 		CourseID          string  `gorm:"column:course_id"`
 	}
 	if err := q.Scan(&rows).Error; err != nil {
@@ -63,9 +54,6 @@ func loadItemLinkedCourseIDs(
 	for _, r := range rows {
 		if r.ContentBankItemID != nil && *r.ContentBankItemID != "" {
 			addLink(domainRepo.VocabularyItemKindContentBank+":"+*r.ContentBankItemID, r.CourseID)
-		}
-		if r.VocabularyItemID != nil && *r.VocabularyItemID != "" {
-			addLink(domainRepo.VocabularyItemKindCatalog+":"+*r.VocabularyItemID, r.CourseID)
 		}
 	}
 	return out, nil
@@ -169,10 +157,7 @@ func scopeAccessibleVocabToCourses(courseIDs []string, asOf time.Time) func(*gor
 			AND c.status = ?
 			AND l.status = ?
 			AND `+accessibleCourseSQL+`
-			AND (
-				(uv.content_bank_item_id IS NOT NULL AND uv.content_bank_item_id <> '' AND li.content_bank_item_id = uv.content_bank_item_id)
-				OR (uv.vocabulary_item_id IS NOT NULL AND uv.vocabulary_item_id <> '' AND li.vocabulary_item_id = uv.vocabulary_item_id)
-			)
+			AND (uv.content_bank_item_id IS NOT NULL AND uv.content_bank_item_id <> '' AND li.content_bank_item_id = uv.content_bank_item_id)
 		)`, courseIDs, entities.ContentStatusPublished, entities.ContentStatusPublished, string(entities.OwnerTypeTeacher), string(entities.AccessTierFree), asOf)
 	}
 }

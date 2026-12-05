@@ -176,11 +176,10 @@ func (r *MySQLAdminStudentRepository) getStudentDetailWithScope(ctx context.Cont
 		var weakTerms []domainRepo.AdminStudentWeakTerm
 		if err := scopeVocabToCourses(platformIDs)(r.db.WithContext(ctx).Table("user_vocabularies uv")).
 			Joins("LEFT JOIN content_bank_items cbi ON cbi.id = uv.content_bank_item_id").
-			Joins("LEFT JOIN vocabulary_items vi ON vi.id = uv.vocabulary_item_id").
-			Select(`COALESCE(NULLIF(uv.content_bank_item_id, ''), NULLIF(uv.vocabulary_item_id, ''), '') AS item_id,
-				CASE WHEN uv.content_bank_item_id IS NOT NULL AND uv.content_bank_item_id <> '' THEN 'content_bank' ELSE 'vocabulary' END AS item_kind,
-				COALESCE(NULLIF(cbi.target_text, ''), NULLIF(vi.english, ''), '') AS term,
-				COALESCE(NULLIF(cbi.prompt_text, ''), NULLIF(vi.spanish, ''), '') AS translation,
+			Select(`COALESCE(NULLIF(uv.content_bank_item_id, ''), '') AS item_id,
+				'content_bank' AS item_kind,
+				COALESCE(NULLIF(cbi.target_text, ''), '') AS term,
+				COALESCE(NULLIF(cbi.prompt_text, ''), '') AS translation,
 				uv.times_seen,
 				uv.times_correct,
 				uv.ease_factor,
@@ -189,7 +188,7 @@ func (r *MySQLAdminStudentRepository) getStudentDetailWithScope(ctx context.Cont
 				uv.is_difficult,
 				uv.next_review_date,
 				uv.last_reviewed_at`).
-			Where("uv.user_id = ? AND uv.times_seen > 0 AND (uv.is_difficult = ? OR uv.ease_factor < ?) AND COALESCE(NULLIF(cbi.target_text, ''), NULLIF(vi.english, ''), '') <> ''", studentID, true, 2.3).
+			Where("uv.user_id = ? AND uv.times_seen > 0 AND (uv.is_difficult = ? OR uv.ease_factor < ?) AND COALESCE(NULLIF(cbi.target_text, ''), '') <> ''", studentID, true, 2.3).
 			Order("(uv.times_seen - uv.times_correct) DESC, uv.ease_factor ASC, uv.times_seen DESC").
 			Limit(6).
 			Scan(&weakTerms).Error; err != nil {

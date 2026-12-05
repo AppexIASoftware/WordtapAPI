@@ -58,8 +58,7 @@ func (p *UserLessonProgress) CalculateProgress() {
 // UserVocabulary rastrea palabras favoritas, difíciles, conteo de aciertos y parámetros SM-2 del usuario.
 type UserVocabulary struct {
 	ID                string     `gorm:"type:varchar(36);primaryKey" json:"id"`
-	UserID            string     `gorm:"type:varchar(36);not null;index:idx_user_vocab,priority:1;index:idx_user_vocab_due,priority:1" json:"user_id"`
-	VocabularyItemID  *string    `gorm:"type:varchar(36);index:idx_user_vocab,priority:2" json:"vocabulary_item_id"`
+	UserID            string     `gorm:"type:varchar(36);not null;index:idx_user_vocab_due,priority:1" json:"user_id"`
 	ContentBankItemID *string    `gorm:"type:varchar(36);index" json:"content_bank_item_id"`
 	IsFavorite        bool       `gorm:"default:false;not null" json:"is_favorite"`
 	IsDifficult       bool       `gorm:"default:false;not null" json:"is_difficult"`
@@ -72,7 +71,6 @@ type UserVocabulary struct {
 	LastReviewedAt    *time.Time `json:"last_reviewed_at"`
 
 	User            *User            `gorm:"foreignKey:UserID;constraint:OnDelete:CASCADE" json:"user,omitempty"`
-	VocabularyItem  *VocabularyItem  `gorm:"foreignKey:VocabularyItemID;constraint:OnDelete:CASCADE" json:"vocabulary_item,omitempty"`
 	ContentBankItem *ContentBankItem `gorm:"foreignKey:ContentBankItemID;constraint:OnDelete:SET NULL" json:"content_bank_item,omitempty"`
 }
 

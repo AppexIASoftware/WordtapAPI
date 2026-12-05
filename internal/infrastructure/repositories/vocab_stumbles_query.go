@@ -49,8 +49,7 @@ func queryAggregatedStumbles(
 	q := db.WithContext(ctx).
 		Table("user_vocabularies uv").
 		Joins("LEFT JOIN content_bank_items cbi ON cbi.id = uv.content_bank_item_id").
-		Joins("LEFT JOIN vocabulary_items vi ON vi.id = uv.vocabulary_item_id").
-		Where("uv.times_seen > 0 AND COALESCE(NULLIF(cbi.target_text, ''), NULLIF(vi.english, ''), '') <> ''")
+		Where("uv.times_seen > 0 AND COALESCE(NULLIF(cbi.target_text, ''), '') <> ''")
 
 	if len(opts.StudentIDs) > 0 {
 		q = q.Where("uv.user_id IN ?", opts.StudentIDs)
@@ -74,16 +73,16 @@ func queryAggregatedStumbles(
 	if search := strings.ToLower(strings.TrimSpace(opts.Search)); search != "" {
 		like := "%" + search + "%"
 		q = q.Where(
-			"(LOWER(COALESCE(cbi.target_text, vi.english, '')) LIKE ? OR LOWER(COALESCE(cbi.prompt_text, vi.spanish, '')) LIKE ?)",
+			"(LOWER(COALESCE(cbi.target_text, '')) LIKE ? OR LOWER(COALESCE(cbi.prompt_text, '')) LIKE ?)",
 			like, like,
 		)
 	}
 
 	var rows []aggregatedStumbleRow
-	err := q.Select(`COALESCE(NULLIF(uv.content_bank_item_id, ''), NULLIF(uv.vocabulary_item_id, ''), '') AS item_id,
-			CASE WHEN uv.content_bank_item_id IS NOT NULL AND uv.content_bank_item_id <> '' THEN 'content_bank' ELSE 'vocabulary' END AS item_kind,
-			COALESCE(NULLIF(cbi.target_text, ''), NULLIF(vi.english, ''), '') AS term,
-			COALESCE(NULLIF(cbi.prompt_text, ''), NULLIF(vi.spanish, ''), '') AS translation,
+	err := q.Select(`COALESCE(NULLIF(uv.content_bank_item_id, ''), '') AS item_id,
+			'content_bank' AS item_kind,
+			COALESCE(NULLIF(cbi.target_text, ''), '') AS term,
+			COALESCE(NULLIF(cbi.prompt_text, ''), '') AS translation,
 			COALESCE(SUM(uv.times_seen), 0) AS total_attempts,
 			COALESCE(SUM(uv.times_correct), 0) AS total_correct,
 			COUNT(DISTINCT CASE WHEN (uv.times_seen > uv.times_correct OR uv.is_difficult = 1 OR uv.ease_factor < 2.3) THEN uv.user_id END) AS affected_students,
@@ -174,16 +173,15 @@ func findStrugglingStudentIDs(
 		q := db.WithContext(ctx).
 			Table("user_vocabularies uv").
 			Joins("LEFT JOIN content_bank_items cbi ON cbi.id = uv.content_bank_item_id").
-			Joins("LEFT JOIN vocabulary_items vi ON vi.id = uv.vocabulary_item_id").
 			Where("uv.user_id IN ? AND uv.times_seen > 0 AND (uv.is_difficult = 1 OR uv.ease_factor < 2.3 OR uv.times_seen > uv.times_correct)", studentIDs)
 
 		switch {
 		case len(itemIDs) > 0 && len(lowerTerms) > 0:
-			q = q.Where("(uv.content_bank_item_id IN ? OR uv.vocabulary_item_id IN ? OR LOWER(COALESCE(cbi.target_text, vi.english, '')) IN ?)", itemIDs, itemIDs, lowerTerms)
+			q = q.Where("(uv.content_bank_item_id IN ? OR LOWER(COALESCE(cbi.target_text, '')) IN ?)", itemIDs, lowerTerms)
 		case len(itemIDs) > 0:
-			q = q.Where("(uv.content_bank_item_id IN ? OR uv.vocabulary_item_id IN ?)", itemIDs, itemIDs)
+			q = q.Where("uv.content_bank_item_id IN ?", itemIDs)
 		default:
-			q = q.Where("LOWER(COALESCE(cbi.target_text, vi.english, '')) IN ?", lowerTerms)
+			q = q.Where("LOWER(COALESCE(cbi.target_text, '')) IN ?", lowerTerms)
 		}
 
 		var termMatchIDs []string

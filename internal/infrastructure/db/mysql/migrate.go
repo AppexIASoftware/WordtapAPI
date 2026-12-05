@@ -32,7 +32,6 @@ func AutoMigrate(db *gorm.DB) error {
 		&entities.Course{},
 		&entities.CourseReviewRequest{},
 		&entities.Lesson{},
-		&entities.VocabularyItem{},
 		&entities.LessonItem{},
 
 		// Aulas y Cohortes Docente

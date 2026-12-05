@@ -86,11 +86,7 @@ func (s *MySQLReinforceStore) ScheduleTermsForStudents(
 					NextReviewDate: &nowUTC,
 				}
 				idCopy := ref.ItemID
-				if ref.ItemKind == domainRepo.VocabularyItemKindCatalog {
-					uv.VocabularyItemID = &idCopy
-				} else {
-					uv.ContentBankItemID = &idCopy
-				}
+				uv.ContentBankItemID = &idCopy
 				toCreate = append(toCreate, uv)
 			}
 		}
@@ -220,23 +216,13 @@ func splitResolvedTermIDs(resolved []resolvedTermRef) (cbIDs, vocabIDs []string)
 	return cbIDs, vocabIDs
 }
 
-func applyReinforceItemFilter(q *gorm.DB, cbIDs, vocabIDs []string) *gorm.DB {
-	switch {
-	case len(cbIDs) > 0 && len(vocabIDs) > 0:
-		return q.Where("(content_bank_item_id IN ? OR vocabulary_item_id IN ?)", cbIDs, vocabIDs)
-	case len(cbIDs) > 0:
-		return q.Where("content_bank_item_id IN ?", cbIDs)
-	default:
-		return q.Where("vocabulary_item_id IN ?", vocabIDs)
-	}
+func applyReinforceItemFilter(q *gorm.DB, cbIDs, _ []string) *gorm.DB {
+	return q.Where("content_bank_item_id IN ?", cbIDs)
 }
 
 func extractUserVocabItemRef(row entities.UserVocabulary) (itemID, itemKind string, ok bool) {
 	if row.ContentBankItemID != nil && *row.ContentBankItemID != "" {
 		return *row.ContentBankItemID, domainRepo.VocabularyItemKindContentBank, true
-	}
-	if row.VocabularyItemID != nil && *row.VocabularyItemID != "" {
-		return *row.VocabularyItemID, domainRepo.VocabularyItemKindCatalog, true
 	}
 	return "", "", false
 }
@@ -315,20 +301,13 @@ func (s *MySQLReinforceStore) resolveTermsBatch(
 	}
 
 	cbValid := make(map[string]struct{})
-	vocabValid := make(map[string]struct{})
 	cbByTerm := make(map[string]string)
-	vocabByTerm := make(map[string]string)
 
 	if len(candidateIDs) > 0 {
 		var foundCB []string
 		_ = s.db.WithContext(ctx).Table("content_bank_items").Where("id IN ?", candidateIDs).Pluck("id", &foundCB).Error
 		for _, id := range foundCB {
 			cbValid[id] = struct{}{}
-		}
-		var foundVocab []string
-		_ = s.db.WithContext(ctx).Table("vocabulary_items").Where("id IN ?", candidateIDs).Pluck("id", &foundVocab).Error
-		for _, id := range foundVocab {
-			vocabValid[id] = struct{}{}
 		}
 	}
 
@@ -346,20 +325,6 @@ func (s *MySQLReinforceStore) resolveTermsBatch(
 				cbByTerm[row.TargetText] = row.ID
 			}
 		}
-
-		var vRows []struct {
-			ID      string `gorm:"column:id"`
-			English string `gorm:"column:english"`
-		}
-		_ = s.db.WithContext(ctx).Table("vocabulary_items").
-			Select("id, LOWER(english) AS english").
-			Where("LOWER(english) IN ?", candidateTerms).
-			Scan(&vRows).Error
-		for _, row := range vRows {
-			if _, exists := vocabByTerm[row.English]; !exists {
-				vocabByTerm[row.English] = row.ID
-			}
-		}
 	}
 
 	resolved := make([]resolvedTermRef, 0, len(inputs))
@@ -375,23 +340,10 @@ func (s *MySQLReinforceStore) resolveTermsBatch(
 
 	for _, in := range inputs {
 		itemID := strings.TrimSpace(in.ItemID)
-		kind := strings.TrimSpace(in.ItemKind)
 		if itemID != "" {
-			if kind == domainRepo.VocabularyItemKindCatalog {
-				if _, ok := vocabValid[itemID]; ok {
-					appendUnique(itemID, domainRepo.VocabularyItemKindCatalog)
-					continue
-				}
-			}
 			if _, ok := cbValid[itemID]; ok {
 				appendUnique(itemID, domainRepo.VocabularyItemKindContentBank)
 				continue
-			}
-			if kind == "" {
-				if _, ok := vocabValid[itemID]; ok {
-					appendUnique(itemID, domainRepo.VocabularyItemKindCatalog)
-					continue
-				}
 			}
 		}
 		term := strings.ToLower(strings.TrimSpace(in.Term))
@@ -400,10 +352,6 @@ func (s *MySQLReinforceStore) resolveTermsBatch(
 		}
 		if id, ok := cbByTerm[term]; ok && id != "" {
 			appendUnique(id, domainRepo.VocabularyItemKindContentBank)
-			continue
-		}
-		if id, ok := vocabByTerm[term]; ok && id != "" {
-			appendUnique(id, domainRepo.VocabularyItemKindCatalog)
 		}
 	}
 	return resolved

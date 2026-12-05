@@ -76,8 +76,7 @@ func (r *MySQLUserVocabularyRepository) GetReviewInsights(
 	itemsQ := r.db.WithContext(ctx).
 		Table("user_vocabularies uv").
 		Joins("LEFT JOIN content_bank_items cbi ON cbi.id = uv.content_bank_item_id").
-		Joins("LEFT JOIN vocabulary_items vi ON vi.id = uv.vocabulary_item_id").
-		Where("uv.user_id = ? AND uv.times_seen > 0 AND COALESCE(NULLIF(cbi.target_text, ''), NULLIF(vi.english, ''), '') <> ''", opts.UserID)
+		Where("uv.user_id = ? AND uv.times_seen > 0 AND COALESCE(NULLIF(cbi.target_text, ''), '') <> ''", opts.UserID)
 	if len(courseIDs) > 0 {
 		itemsQ = scopeAccessibleVocabToCourses(courseIDs, asOf)(itemsQ)
 	}
@@ -111,12 +110,12 @@ func (r *MySQLUserVocabularyRepository) GetReviewInsights(
 		RepetitionNumber int        `gorm:"column:repetition_number"`
 		NextReviewDate   *time.Time `gorm:"column:next_review_date"`
 	}
-	if err := itemsQ.Select(`COALESCE(NULLIF(uv.content_bank_item_id, ''), NULLIF(uv.vocabulary_item_id, ''), '') AS item_id,
-			CASE WHEN uv.content_bank_item_id IS NOT NULL AND uv.content_bank_item_id <> '' THEN 'content_bank' ELSE 'vocabulary' END AS item_kind,
-			COALESCE(NULLIF(cbi.target_text, ''), NULLIF(vi.english, ''), '') AS term,
-			COALESCE(NULLIF(cbi.prompt_text, ''), NULLIF(vi.spanish, ''), '') AS translation,
-			COALESCE(NULLIF(cbi.ip_a, ''), NULLIF(vi.pronunciation, ''), '') AS ipa,
-			COALESCE(NULLIF(cbi.explanation, ''), NULLIF(vi.definition, ''), '') AS explanation,
+	if err := itemsQ.Select(`COALESCE(NULLIF(uv.content_bank_item_id, ''), '') AS item_id,
+			'content_bank' AS item_kind,
+			COALESCE(NULLIF(cbi.target_text, ''), '') AS term,
+			COALESCE(NULLIF(cbi.prompt_text, ''), '') AS translation,
+			COALESCE(NULLIF(cbi.ip_a, ''), '') AS ipa,
+			COALESCE(NULLIF(cbi.explanation, ''), '') AS explanation,
 			uv.times_seen, uv.times_correct, uv.is_difficult, uv.ease_factor, uv.interval_days, uv.repetition_number, uv.next_review_date`).
 		Limit(opts.Limit).
 		Scan(&rows).Error; err != nil {
@@ -227,7 +226,7 @@ func loadItemLessonCourseMeta(
 	}
 	q := db.WithContext(ctx).
 		Table("lesson_items li").
-		Select("li.content_bank_item_id, li.vocabulary_item_id, l.course_id, COALESCE(c.title, '') AS course_title, l.id AS lesson_id, COALESCE(l.title, '') AS lesson_title").
+		Select("li.content_bank_item_id, l.course_id, COALESCE(c.title, '') AS course_title, l.id AS lesson_id, COALESCE(l.title, '') AS lesson_title").
 		Joins("INNER JOIN lessons l ON l.id = li.lesson_id").
 		Joins("INNER JOIN courses c ON c.id = l.course_id").
 		Where("c.status = ? AND l.status = ?", entities.ContentStatusPublished, entities.ContentStatusPublished)
@@ -235,18 +234,14 @@ func loadItemLessonCourseMeta(
 	if len(courseFilter) > 0 {
 		q = q.Where("l.course_id IN ?", courseFilter)
 	}
-	switch {
-	case len(cbIDs) > 0 && len(vocabIDs) > 0:
-		q = q.Where("(li.content_bank_item_id IN ? OR li.vocabulary_item_id IN ?)", cbIDs, vocabIDs)
-	case len(cbIDs) > 0:
+	if len(cbIDs) > 0 {
 		q = q.Where("li.content_bank_item_id IN ?", cbIDs)
-	default:
-		q = q.Where("li.vocabulary_item_id IN ?", vocabIDs)
+	} else {
+		return out
 	}
 
 	var rows []struct {
 		ContentBankItemID *string `gorm:"column:content_bank_item_id"`
-		VocabularyItemID  *string `gorm:"column:vocabulary_item_id"`
 		CourseID          string  `gorm:"column:course_id"`
 		CourseTitle       string  `gorm:"column:course_title"`
 		LessonID          string  `gorm:"column:lesson_id"`
@@ -264,12 +259,6 @@ func loadItemLessonCourseMeta(
 		}
 		if r.ContentBankItemID != nil && *r.ContentBankItemID != "" {
 			key := domainRepo.VocabularyItemKindContentBank + ":" + *r.ContentBankItemID
-			if _, ok := out[key]; !ok {
-				out[key] = meta
-			}
-		}
-		if r.VocabularyItemID != nil && *r.VocabularyItemID != "" {
-			key := domainRepo.VocabularyItemKindCatalog + ":" + *r.VocabularyItemID
 			if _, ok := out[key]; !ok {
 				out[key] = meta
 			}

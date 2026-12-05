@@ -75,9 +75,9 @@ func TestGameContentCardFormatsAndOrdering(t *testing.T) {
 		})
 	}
 	lesson := &entities.Lesson{Items: []entities.LessonItem{
-		{ID: "later", SortOrder: 2, VocabularyItem: &entities.VocabularyItem{English: "later", Spanish: "después"}},
-		{ID: "b", SortOrder: 1, VocabularyItem: &entities.VocabularyItem{English: "b", Spanish: "b"}},
-		{ID: "a", SortOrder: 1, VocabularyItem: &entities.VocabularyItem{English: "a", Spanish: "a"}},
+		{ID: "later", SortOrder: 2, ContentBankItem: &entities.ContentBankItem{ID: "cb-later", TargetText: "later", PromptText: "después"}},
+		{ID: "b", SortOrder: 1, ContentBankItem: &entities.ContentBankItem{ID: "cb-b", TargetText: "b", PromptText: "b"}},
+		{ID: "a", SortOrder: 1, ContentBankItem: &entities.ContentBankItem{ID: "cb-a", TargetText: "a", PromptText: "a"}},
 	}}
 	words := gamecontent.Resolve(lesson, nil)
 	if len(words) != 3 || words[0].Term != "a" || words[1].Term != "b" || words[2].Term != "later" || lesson.Items[0].ID != "later" {
@@ -132,7 +132,7 @@ func TestGameContentInlineAndFallbackCases(t *testing.T) {
 
 func TestGameContentItemCountBoundaries(t *testing.T) {
 	custom := `[{"term":"one","translation":"uno"},{"term":"two","translation":"dos"}]`
-	lesson := &entities.Lesson{Items: []entities.LessonItem{{ID: "a", VocabularyItem: &entities.VocabularyItem{English: "one", Spanish: "uno"}}, {ID: "b", VocabularyItem: &entities.VocabularyItem{English: "two", Spanish: "dos"}}}}
+	lesson := &entities.Lesson{Items: []entities.LessonItem{{ID: "a", ContentBankItem: &entities.ContentBankItem{ID: "cb-1", TargetText: "one", PromptText: "uno"}}, {ID: "b", ContentBankItem: &entities.ContentBankItem{ID: "cb-2", TargetText: "two", PromptText: "dos"}}}}
 	for _, tc := range []struct{ count, want int }{{-1, 2}, {0, 2}, {1, 1}, {2, 2}, {3, 2}} {
 		t.Run(fmt.Sprintf("count=%d", tc.count), func(t *testing.T) {
 			game := &entities.TeacherGame{ItemCount: tc.count, CustomWordsJSON: &custom}
@@ -148,7 +148,6 @@ func TestGameContentItemCountBoundaries(t *testing.T) {
 
 func TestGameContentReferencePrecedence(t *testing.T) {
 	inline := `{"en":"inline","es":"linea"}`
-	vocab := &entities.VocabularyItem{ID: "v", English: " vocab ", Spanish: " vocab-es "}
 	vault := &entities.ContentBankItem{ID: "b", TargetText: " vault ", PromptText: " vault-es "}
 	custom := `[{"term":"fallback","translation":"respaldo"}]`
 	game := &entities.TeacherGame{CustomWordsJSON: &custom}
@@ -157,11 +156,9 @@ func TestGameContentReferencePrecedence(t *testing.T) {
 		item                             entities.LessonItem
 		id, kind, term, translation      string
 	}{
-		{"vocabulary before all", entities.LessonItem{VocabularyItem: vocab, ContentBankItem: vault, ContentText: &inline}, "v", "vocabulary", "vocab", "vocab-es"},
 		{"vault before inline", entities.LessonItem{ContentBankItem: vault, ContentText: &inline}, "b", "content_bank", "vault", "vault-es"},
 		{"inline", entities.LessonItem{ContentText: &inline}, "item", "", "inline", "linea"},
-		{"empty reference ID uses item ID", entities.LessonItem{VocabularyItem: &entities.VocabularyItem{English: "word", Spanish: "palabra"}}, "item", "vocabulary", "word", "palabra"},
-		{"invalid vocabulary blocks other references", entities.LessonItem{VocabularyItem: &entities.VocabularyItem{English: " ", Spanish: "x"}, ContentBankItem: vault, ContentText: &inline}, "custom-1", "", "fallback", "respaldo"},
+		{"empty reference ID uses item ID", entities.LessonItem{ContentBankItem: &entities.ContentBankItem{TargetText: "word", PromptText: "palabra"}}, "item", "content_bank", "word", "palabra"},
 		{"invalid vault blocks inline", entities.LessonItem{ContentBankItem: &entities.ContentBankItem{TargetText: " ", PromptText: "x"}, ContentText: &inline}, "custom-1", "", "fallback", "respaldo"},
 	}
 	for _, tc := range cases {

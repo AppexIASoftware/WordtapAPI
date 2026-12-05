@@ -124,7 +124,6 @@ func (r *MySQLCourseRepository) FindByID(ctx context.Context, id string) (*entit
 			return db.Order("lesson_items.sort_order ASC")
 		}).
 		Preload("Lessons.Items.ContentBankItem").
-		Preload("Lessons.Items.VocabularyItem").
 		Where("id = ?", id).
 		First(&course).Error
 	if err != nil {

@@ -35,7 +35,6 @@ func (r *MySQLUserVocabularyRepository) ListDueReviews(
 ) ([]entities.UserVocabulary, error) {
 	var items []entities.UserVocabulary
 	err := r.db.WithContext(ctx).
-		Preload("VocabularyItem").
 		Preload("ContentBankItem").
 		Where("user_id = ? AND (next_review_date IS NULL OR next_review_date <= ?)", userID, asOf.UTC()).
 		Order("is_difficult DESC, next_review_date ASC").
@@ -56,9 +55,8 @@ func (r *MySQLUserVocabularyRepository) ListDueReviewsByIDs(
 	}
 	var items []entities.UserVocabulary
 	err := r.db.WithContext(ctx).
-		Preload("VocabularyItem").
 		Preload("ContentBankItem").
-		Where("user_id = ? AND (content_bank_item_id IN ? OR vocabulary_item_id IN ?)", userID, itemIDs, itemIDs).
+		Where("user_id = ? AND content_bank_item_id IN ?", userID, itemIDs).
 		Order("is_difficult DESC, next_review_date ASC").
 		Limit(limit).
 		Find(&items).Error
@@ -79,39 +77,23 @@ func (r *MySQLUserVocabularyRepository) ApplySM2Review(
 
 	var result entities.UserVocabulary
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		col := "content_bank_item_id"
-		if itemKind == domainRepo.VocabularyItemKindCatalog {
-			col = "vocabulary_item_id"
-			var exists int64
-			if err := tx.Model(&entities.VocabularyItem{}).Where("id = ?", itemID).Limit(1).Count(&exists).Error; err != nil {
-				return err
-			}
-			if exists == 0 {
-				return errors.New("vocabulario no encontrado para seguimiento SM-2")
-			}
-		} else {
-			var exists int64
-			if err := tx.Model(&entities.ContentBankItem{}).Where("id = ?", itemID).Limit(1).Count(&exists).Error; err != nil {
-				return err
-			}
-			if exists == 0 {
-				return errors.New("ítem de contenido no encontrado para seguimiento SM-2")
-			}
+		var exists int64
+		if err := tx.Model(&entities.ContentBankItem{}).Where("id = ?", itemID).Limit(1).Count(&exists).Error; err != nil {
+			return err
+		}
+		if exists == 0 {
+			return errors.New("ítem de contenido no encontrado para seguimiento SM-2")
 		}
 
 		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-			Where("user_id = ? AND "+col+" = ?", userID, itemID).
+			Where("user_id = ? AND content_bank_item_id = ?", userID, itemID).
 			First(&result).Error
 
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			result = entities.UserVocabulary{
-				UserID:     userID,
-				EaseFactor: policy.InitialEaseFactor,
-			}
-			if itemKind == domainRepo.VocabularyItemKindCatalog {
-				result.VocabularyItemID = &itemID
-			} else {
-				result.ContentBankItemID = &itemID
+				UserID:            userID,
+				ContentBankItemID: &itemID,
+				EaseFactor:        policy.InitialEaseFactor,
 			}
 			result.ApplySM2WithPolicy(quality, policy)
 			return tx.Create(&result).Error

@@ -134,8 +134,8 @@ func TestListLessonGamesHandler(t *testing.T) {
 	t.Run("equal sort order uses item ID as deterministic tie breaker", func(t *testing.T) {
 		fixture := lessontest.NewFixture()
 		fixture.Lessons.Lessons["lesson-teacher"].Items = []entities.LessonItem{
-			{ID: "b", SortOrder: 1, VocabularyItem: &entities.VocabularyItem{English: "Second", Spanish: "Segundo"}},
-			{ID: "a", SortOrder: 1, VocabularyItem: &entities.VocabularyItem{English: "First", Spanish: "Primero"}},
+			{ID: "b", SortOrder: 1, ContentBankItem: &entities.ContentBankItem{TargetText: "Second", PromptText: "Segundo"}},
+			{ID: "a", SortOrder: 1, ContentBankItem: &entities.ContentBankItem{TargetText: "First", PromptText: "Primero"}},
 		}
 		fixture.Games.Games["game-teacher"].ItemCount = 1
 		linkGames(t, fixture, "lesson-teacher", "game-teacher", "teacher-1", entities.RoleInstructor)
@@ -156,10 +156,10 @@ func TestListLessonGamesHandler(t *testing.T) {
 		fixture.Lessons.Lessons["lesson-teacher"].Items = []entities.LessonItem{
 			{
 				ID: "item-vocab-1",
-				VocabularyItem: &entities.VocabularyItem{
-					ID:      "vocab-1",
-					English: "Water",
-					Spanish: "Agua",
+				ContentBankItem: &entities.ContentBankItem{
+					ID:         "vocab-1",
+					TargetText: "Water",
+					PromptText: "Agua",
 				},
 			},
 			{
@@ -210,12 +210,12 @@ func TestListLessonGamesHandler(t *testing.T) {
 		fixture := lessontest.NewFixture()
 		fixture.Lessons.Lessons["lesson-teacher"].Items = []entities.LessonItem{
 			{
-				ID:             "item-1",
-				VocabularyItem: &entities.VocabularyItem{English: "One", Spanish: "Uno"},
+				ID:              "item-1",
+				ContentBankItem: &entities.ContentBankItem{TargetText: "One", PromptText: "Uno"},
 			},
 			{
-				ID:             "item-2",
-				VocabularyItem: &entities.VocabularyItem{English: "Two", Spanish: "Dos"},
+				ID:              "item-2",
+				ContentBankItem: &entities.ContentBankItem{TargetText: "Two", PromptText: "Dos"},
 			},
 		}
 		fixture.Games.Games["game-teacher"].ItemCount = 1

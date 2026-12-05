@@ -27,7 +27,6 @@ type Notification struct {
 	Title                   string           `gorm:"type:varchar(180);not null" json:"title"`
 	Body                    string           `gorm:"type:text;not null" json:"body"`
 	ActionURL               *string          `gorm:"type:text" json:"action_url"`
-	VocabularyItemID        *string          `gorm:"type:varchar(36);index" json:"vocabulary_item_id"`
 	IsRead                  bool             `gorm:"default:false;not null;index:idx_notif_user,priority:2" json:"is_read"`
 	SentAt                  *time.Time       `gorm:"index:idx_notif_type_sent,priority:3" json:"sent_at"`
 	ReadAt                  *time.Time       `json:"read_at"`
@@ -35,7 +34,6 @@ type Notification struct {
 
 	User                  *User                  `gorm:"foreignKey:UserID;constraint:OnDelete:CASCADE" json:"user,omitempty"`
 	ClassroomNotification *ClassroomNotification `gorm:"foreignKey:ClassroomNotificationID;constraint:OnDelete:SET NULL" json:"classroom_notification,omitempty"`
-	VocabularyItem        *VocabularyItem        `gorm:"foreignKey:VocabularyItemID;constraint:OnDelete:SET NULL" json:"vocabulary_item,omitempty"`
 }
 
 func (n *Notification) BeforeCreate(tx *gorm.DB) error {

@@ -249,7 +249,7 @@ func (r *MySQLClassroomRepository) enrichStudentClassroomSummary(
 			r.db.WithContext(ctx).
 				Table("user_vocabularies uv").
 				Select(`uv.id AS uv_id, l.course_id, uv.is_difficult, uv.ease_factor, uv.repetition_number, uv.interval_days, uv.next_review_date`).
-				Joins(`INNER JOIN lesson_items li ON ((uv.content_bank_item_id IS NOT NULL AND uv.content_bank_item_id <> '' AND li.content_bank_item_id = uv.content_bank_item_id) OR (uv.vocabulary_item_id IS NOT NULL AND uv.vocabulary_item_id <> '' AND li.vocabulary_item_id = uv.vocabulary_item_id))`).
+				Joins(`INNER JOIN lesson_items li ON (uv.content_bank_item_id IS NOT NULL AND uv.content_bank_item_id <> '' AND li.content_bank_item_id = uv.content_bank_item_id)`).
 				Joins("INNER JOIN lessons l ON l.id = li.lesson_id").
 				Joins("INNER JOIN courses c ON c.id = l.course_id").
 				Where("uv.user_id = ? AND uv.times_seen > 0 AND l.course_id IN ? AND c.status = ? AND l.status = ?", studentID, courseIDs, entities.ContentStatusPublished, entities.ContentStatusPublished),
@@ -379,13 +379,12 @@ func loadItemCourseMeta(ctx context.Context, db *gorm.DB, courseIDs []string) ma
 	}
 	var rows []struct {
 		ContentBankItemID *string `gorm:"column:content_bank_item_id"`
-		VocabularyItemID  *string `gorm:"column:vocabulary_item_id"`
 		CourseID          string  `gorm:"column:course_id"`
 		CourseTitle       string  `gorm:"column:course_title"`
 	}
 	if err := db.WithContext(ctx).
 		Table("lesson_items li").
-		Select("li.content_bank_item_id, li.vocabulary_item_id, l.course_id, COALESCE(c.title, '') AS course_title").
+		Select("li.content_bank_item_id, l.course_id, COALESCE(c.title, '') AS course_title").
 		Joins("INNER JOIN lessons l ON l.id = li.lesson_id").
 		Joins("INNER JOIN courses c ON c.id = l.course_id").
 		Where("l.course_id IN ? AND c.status = ? AND l.status = ?", courseIDs, entities.ContentStatusPublished, entities.ContentStatusPublished).
@@ -396,12 +395,6 @@ func loadItemCourseMeta(ctx context.Context, db *gorm.DB, courseIDs []string) ma
 		meta := itemCourseMeta{CourseID: row.CourseID, CourseTitle: row.CourseTitle}
 		if row.ContentBankItemID != nil && *row.ContentBankItemID != "" {
 			key := "content_bank:" + *row.ContentBankItemID
-			if _, exists := out[key]; !exists {
-				out[key] = meta
-			}
-		}
-		if row.VocabularyItemID != nil && *row.VocabularyItemID != "" {
-			key := "vocabulary:" + *row.VocabularyItemID
 			if _, exists := out[key]; !exists {
 				out[key] = meta
 			}

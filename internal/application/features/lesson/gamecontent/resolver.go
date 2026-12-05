@@ -34,12 +34,7 @@ func Resolve(lesson *entities.Lesson, game *entities.TeacherGame) []Word {
 		})
 		for _, item := range items {
 			var term, translation, id, itemKind string
-			if item.VocabularyItem != nil {
-				term = strings.TrimSpace(item.VocabularyItem.English)
-				translation = strings.TrimSpace(item.VocabularyItem.Spanish)
-				id = item.VocabularyItem.ID
-				itemKind = "vocabulary"
-			} else if item.ContentBankItem != nil {
+			if item.ContentBankItem != nil {
 				term = strings.TrimSpace(item.ContentBankItem.TargetText)
 				translation = strings.TrimSpace(item.ContentBankItem.PromptText)
 				id = item.ContentBankItem.ID

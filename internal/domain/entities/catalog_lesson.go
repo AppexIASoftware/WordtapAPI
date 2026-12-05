@@ -119,34 +119,10 @@ func (l *Lesson) BeforeCreate(tx *gorm.DB) error {
 	return nil
 }
 
-// VocabularyItem stores vocabulary words with translations.
-type VocabularyItem struct {
-	ID              string        `gorm:"type:varchar(36);primaryKey" json:"id"`
-	CategoryID      *string       `gorm:"type:varchar(36);index" json:"category_id"`
-	Spanish         string        `gorm:"type:varchar(180);not null;index" json:"spanish"`
-	English         string        `gorm:"type:varchar(180);not null;index" json:"english"`
-	Pronunciation   *string       `gorm:"type:varchar(180)" json:"pronunciation"`
-	PartOfSpeech    *string       `gorm:"type:varchar(50)" json:"part_of_speech"`
-	Definition      *string       `gorm:"type:text" json:"definition"`
-	ExampleSentence *string       `gorm:"type:text" json:"example_sentence"`
-	Status          ContentStatus `gorm:"type:varchar(20);default:'published';not null" json:"status"`
-	CreatedAt       time.Time     `json:"created_at"`
-
-	Category *ContentCategory `gorm:"foreignKey:CategoryID;constraint:OnDelete:SET NULL" json:"category,omitempty"`
-}
-
-func (v *VocabularyItem) BeforeCreate(tx *gorm.DB) error {
-	if v.ID == "" {
-		v.ID = uuid.NewString()
-	}
-	return nil
-}
-
 // LessonItem represents a card or step within a lesson.
 type LessonItem struct {
 	ID                string            `gorm:"type:varchar(36);primaryKey" json:"id"`
 	LessonID          string            `gorm:"type:varchar(36);not null;index:idx_items_lesson_order,priority:1" json:"lesson_id"`
-	VocabularyItemID  *string           `gorm:"type:varchar(36);index" json:"vocabulary_item_id"`
 	ContentBankItemID *string           `gorm:"type:varchar(36);index" json:"content_bank_item_id"`
 	ItemType          LessonContentType `gorm:"type:varchar(20);not null" json:"item_type"`
 	ContentText       *string           `gorm:"type:text" json:"content_text"`
@@ -154,7 +130,6 @@ type LessonItem struct {
 	IsRequired        bool              `gorm:"default:true;not null" json:"is_required"`
 
 	Lesson          *Lesson          `gorm:"foreignKey:LessonID;constraint:OnDelete:CASCADE" json:"lesson,omitempty"`
-	VocabularyItem  *VocabularyItem  `gorm:"foreignKey:VocabularyItemID;constraint:OnDelete:SET NULL" json:"vocabulary_item,omitempty"`
 	ContentBankItem *ContentBankItem `gorm:"foreignKey:ContentBankItemID;constraint:OnDelete:SET NULL" json:"content_bank_item,omitempty"`
 }
 
