@@ -21,7 +21,6 @@ func AutoMigrate(db *gorm.DB) error {
 		&entities.User{},
 		&entities.UserAuthAccount{},
 		&entities.UserSession{},
-		&entities.AccountToken{},
 		&entities.UserDevice{},
 		&entities.TeacherApplication{},
 		&entities.PlatformSetting{},
@@ -34,13 +33,11 @@ func AutoMigrate(db *gorm.DB) error {
 		&entities.CourseReviewRequest{},
 		&entities.Lesson{},
 		&entities.VocabularyItem{},
-		&entities.Phrase{},
 		&entities.LessonItem{},
 
 		// Aulas y Cohortes Docente
 		&entities.Classroom{},
 		&entities.ClassroomEnrollment{},
-		&entities.StudentStumble{},
 
 		// Progreso y Estadísticas
 		&entities.UserLessonProgress{},
@@ -49,18 +46,11 @@ func AutoMigrate(db *gorm.DB) error {
 		&entities.UserDailyActivity{},
 
 		// Juegos
-		&entities.Game{},
-		&entities.GameQuestion{},
-		&entities.GameAttempt{},
-		&entities.GameAnswer{},
-		&entities.UserGameUnlock{},
 		&entities.TeacherGame{},
 		&entities.LessonGame{},
 		&entities.TeacherReviewCalibration{},
 
-		// Diccionario y Notificaciones
-		&entities.TranslationEntry{},
-		&entities.UserSearchHistory{},
+		// Notificaciones
 		&entities.ClassroomNotification{},
 		&entities.Notification{},
 		&entities.NotificationPreference{},
@@ -74,14 +64,7 @@ func AutoMigrate(db *gorm.DB) error {
 		&entities.Subscription{},
 		&entities.PaymentEvent{},
 
-		// Gamificación y Administración
-		&entities.Achievement{},
-		&entities.UserAchievement{},
-		&entities.DailyChallenge{},
-		&entities.UserDailyChallenge{},
-		&entities.LeaderboardScore{},
-		&entities.AdminRole{},
-		&entities.UserAdminRole{},
+		// Administración y Moderación
 		&entities.AuditLog{},
 		&entities.ContentReport{},
 	)
@@ -145,66 +128,16 @@ func AutoMigrate(db *gorm.DB) error {
 		return fmt.Errorf("failed to backfill product currency: %w", err)
 	}
 
-	// 2. Read-optimized SQL Views
-	views := []string{
-		// v_user_dashboard: Unifies profile and student telemetry for single-read Home screen queries.
-		`CREATE OR REPLACE VIEW v_user_dashboard AS
-		SELECT
-			u.id AS user_id,
-			u.name,
-			u.email,
-			u.access_tier,
-			COALESCE(s.words_learned, 0) AS words_learned,
-			COALESCE(s.lessons_completed, 0) AS lessons_completed,
-			COALESCE(s.games_completed, 0) AS games_completed,
-			COALESCE(s.total_stars, 0) AS total_stars,
-			COALESCE(s.total_points, 0) AS total_points,
-			COALESCE(s.current_streak_days, 0) AS current_streak_days,
-			COALESCE(s.accuracy_percent, 0) AS accuracy_percent
-		FROM users u
-		LEFT JOIN user_learning_stats s ON s.user_id = u.id
-		WHERE u.is_active = TRUE;`,
-
-		// v_published_learning_content: Lists published lessons with category metadata for catalog exploration.
-		`CREATE OR REPLACE VIEW v_published_learning_content AS
-		SELECT
-			l.id AS lesson_id,
-			l.course_id,
-			l.title AS lesson_title,
-			l.access_tier,
-			l.sort_order,
-			c.name AS category_name
-		FROM lessons l
-		LEFT JOIN content_categories c ON c.id = l.category_id
-		WHERE l.status = 'published';`,
-
-		// v_active_premium_access: Verifies active premium access and subscriptions in real time.
-		`CREATE OR REPLACE VIEW v_active_premium_access AS
-		SELECT
-			e.user_id,
-			e.product_id,
-			e.entitlement_type,
-			e.starts_at,
-			e.ends_at
-		FROM user_entitlements e
-		WHERE e.is_active = TRUE
-			AND e.starts_at <= NOW()
-			AND (e.ends_at IS NULL OR e.ends_at > NOW());`,
-	}
-
-	for _, v := range views {
-		if err := db.Exec(v).Error; err != nil {
-			return fmt.Errorf("failed to create view: %w", err)
-		}
-	}
-
-	// 3. High-performance composite indexes to eliminate filesort and full table scans
+	// 2. High-performance composite indexes to eliminate filesort and full table scans
 	indexes := []string{
 		`CREATE INDEX idx_courses_author_created ON courses (created_by, created_at DESC)`,
 		`CREATE INDEX idx_teacher_apps_status_created ON teacher_applications (status, created_at DESC)`,
 		`CREATE INDEX idx_course_reviews_instructor ON course_review_requests (instructor_id, submitted_at DESC)`,
 		`CREATE INDEX idx_lessons_course_order_created ON lessons (course_id, sort_order ASC, created_at ASC)`,
 		`CREATE INDEX idx_items_lesson_order ON lesson_items (lesson_id, sort_order ASC)`,
+		`CREATE INDEX idx_notifications_user_read_created ON notifications (user_id, is_read, created_at DESC)`,
+		`CREATE INDEX idx_orders_status_created ON orders (status, created_at DESC)`,
+		`CREATE INDEX idx_user_sessions_user_revoked_expires ON user_sessions (user_id, revoked_at, expires_at)`,
 	}
 	for _, idx := range indexes {
 		_ = db.Exec(idx)

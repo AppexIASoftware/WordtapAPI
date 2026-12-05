@@ -97,7 +97,13 @@ func (r *MySQLUserRepository) CreateAuthAccount(ctx context.Context, authAccount
 }
 
 func (r *MySQLUserRepository) CreateSession(ctx context.Context, session *entities.UserSession) error {
-	return r.db.WithContext(ctx).Create(session).Error
+	if err := r.db.WithContext(ctx).Create(session).Error; err != nil {
+		return err
+	}
+	_ = r.db.WithContext(ctx).
+		Where("user_id = ? AND (revoked_at IS NOT NULL OR expires_at < ?)", session.UserID, time.Now()).
+		Delete(&entities.UserSession{}).Error
+	return nil
 }
 
 func (r *MySQLUserRepository) FindSessionByTokenHash(ctx context.Context, tokenHash string) (*entities.UserSession, error) {
@@ -136,6 +142,8 @@ func (r *MySQLUserRepository) RotateSession(
 		if err := tx.Create(newSession).Error; err != nil {
 			return err
 		}
+		_ = tx.Where("user_id = ? AND id <> ? AND (revoked_at IS NOT NULL OR expires_at < ?)", newSession.UserID, newSession.ID, now).
+			Delete(&entities.UserSession{}).Error
 
 		rotated = true
 		return nil

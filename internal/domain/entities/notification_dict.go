@@ -18,43 +18,6 @@ const (
 	NotificationTypePromotion   NotificationType = "promotion"
 )
 
-// TranslationEntry stores normalized Spanish-English translation pairs.
-type TranslationEntry struct {
-	ID             string    `gorm:"type:varchar(36);primaryKey" json:"id"`
-	SourceLanguage string    `gorm:"type:varchar(10);default:'es';not null;uniqueIndex:idx_trans_pair,priority:1" json:"source_language"`
-	TargetLanguage string    `gorm:"type:varchar(10);default:'en';not null;uniqueIndex:idx_trans_pair,priority:2" json:"target_language"`
-	SourceText     string    `gorm:"type:varchar(500);not null;uniqueIndex:idx_trans_pair,priority:3" json:"source_text"`
-	TranslatedText string    `gorm:"type:varchar(500);not null" json:"translated_text"`
-	Source         string    `gorm:"type:varchar(30);default:'local';not null" json:"source"`
-	CreatedAt      time.Time `json:"created_at"`
-}
-
-func (te *TranslationEntry) BeforeCreate(tx *gorm.DB) error {
-	if te.ID == "" {
-		te.ID = uuid.NewString()
-	}
-	return nil
-}
-
-// UserSearchHistory stores dictionary search queries performed by users.
-type UserSearchHistory struct {
-	ID                 string    `gorm:"type:varchar(36);primaryKey" json:"id"`
-	UserID             string    `gorm:"type:varchar(36);not null;index:idx_hist_user,priority:1" json:"user_id"`
-	QueryText          string    `gorm:"type:varchar(500);not null" json:"query_text"`
-	TranslationEntryID *string   `gorm:"type:varchar(36);index" json:"translation_entry_id"`
-	SearchedAt         time.Time `gorm:"index:idx_hist_user,priority:2" json:"searched_at"`
-
-	User             *User             `gorm:"foreignKey:UserID;constraint:OnDelete:CASCADE" json:"user,omitempty"`
-	TranslationEntry *TranslationEntry `gorm:"foreignKey:TranslationEntryID;constraint:OnDelete:SET NULL" json:"translation_entry,omitempty"`
-}
-
-func (sh *UserSearchHistory) BeforeCreate(tx *gorm.DB) error {
-	if sh.ID == "" {
-		sh.ID = uuid.NewString()
-	}
-	return nil
-}
-
 // Notification represents an inbox item or reminder delivered to a user.
 type Notification struct {
 	ID                      string           `gorm:"type:varchar(36);primaryKey" json:"id"`

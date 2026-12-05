@@ -149,7 +149,6 @@ func TestGameContentItemCountBoundaries(t *testing.T) {
 func TestGameContentReferencePrecedence(t *testing.T) {
 	inline := `{"en":"inline","es":"linea"}`
 	vocab := &entities.VocabularyItem{ID: "v", English: " vocab ", Spanish: " vocab-es "}
-	phrase := &entities.Phrase{ID: "p", English: " phrase ", Spanish: " phrase-es "}
 	vault := &entities.ContentBankItem{ID: "b", TargetText: " vault ", PromptText: " vault-es "}
 	custom := `[{"term":"fallback","translation":"respaldo"}]`
 	game := &entities.TeacherGame{CustomWordsJSON: &custom}
@@ -158,13 +157,11 @@ func TestGameContentReferencePrecedence(t *testing.T) {
 		item                             entities.LessonItem
 		id, kind, term, translation      string
 	}{
-		{"vocabulary before all", entities.LessonItem{VocabularyItem: vocab, Phrase: phrase, ContentBankItem: vault, ContentText: &inline}, "v", "vocabulary", "vocab", "vocab-es"},
-		{"phrase before vault and inline", entities.LessonItem{Phrase: phrase, ContentBankItem: vault, ContentText: &inline}, "p", "", "phrase", "phrase-es"},
+		{"vocabulary before all", entities.LessonItem{VocabularyItem: vocab, ContentBankItem: vault, ContentText: &inline}, "v", "vocabulary", "vocab", "vocab-es"},
 		{"vault before inline", entities.LessonItem{ContentBankItem: vault, ContentText: &inline}, "b", "content_bank", "vault", "vault-es"},
 		{"inline", entities.LessonItem{ContentText: &inline}, "item", "", "inline", "linea"},
 		{"empty reference ID uses item ID", entities.LessonItem{VocabularyItem: &entities.VocabularyItem{English: "word", Spanish: "palabra"}}, "item", "vocabulary", "word", "palabra"},
-		{"invalid vocabulary blocks other references", entities.LessonItem{VocabularyItem: &entities.VocabularyItem{English: " ", Spanish: "x"}, Phrase: phrase, ContentBankItem: vault, ContentText: &inline}, "custom-1", "", "fallback", "respaldo"},
-		{"invalid phrase blocks vault and inline", entities.LessonItem{Phrase: &entities.Phrase{English: "x", Spanish: " "}, ContentBankItem: vault, ContentText: &inline}, "custom-1", "", "fallback", "respaldo"},
+		{"invalid vocabulary blocks other references", entities.LessonItem{VocabularyItem: &entities.VocabularyItem{English: " ", Spanish: "x"}, ContentBankItem: vault, ContentText: &inline}, "custom-1", "", "fallback", "respaldo"},
 		{"invalid vault blocks inline", entities.LessonItem{ContentBankItem: &entities.ContentBankItem{TargetText: " ", PromptText: "x"}, ContentText: &inline}, "custom-1", "", "fallback", "respaldo"},
 	}
 	for _, tc := range cases {

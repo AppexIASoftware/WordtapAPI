@@ -32,7 +32,6 @@ func (r *MySQLLessonRepository) FindByIDOrSlug(ctx context.Context, identifier s
 			return db.Order("lesson_items.sort_order ASC")
 		}).
 		Preload("Items.VocabularyItem").
-		Preload("Items.Phrase").
 		Preload("Items.ContentBankItem").
 		Where("id = ? OR slug = ?", identifier, identifier).
 		First(&lesson).Error
@@ -52,7 +51,6 @@ func (r *MySQLLessonRepository) FindByCourseID(ctx context.Context, courseID str
 			return db.Order("lesson_items.sort_order ASC")
 		}).
 		Preload("Items.VocabularyItem").
-		Preload("Items.Phrase").
 		Preload("Items.ContentBankItem").
 		Order(accessTierOrder("access_tier") + ", sort_order ASC, created_at ASC").
 		Find(&lessons).Error
@@ -71,7 +69,6 @@ func (r *MySQLLessonRepository) FindByID(ctx context.Context, id string) (*entit
 			return db.Order("lesson_items.sort_order ASC")
 		}).
 		Preload("Items.VocabularyItem").
-		Preload("Items.Phrase").
 		Preload("Items.ContentBankItem").
 		Where("id = ?", id).
 		First(&lesson).Error

@@ -125,7 +125,6 @@ func (r *MySQLCourseRepository) FindByID(ctx context.Context, id string) (*entit
 		}).
 		Preload("Lessons.Items.ContentBankItem").
 		Preload("Lessons.Items.VocabularyItem").
-		Preload("Lessons.Items.Phrase").
 		Where("id = ?", id).
 		First(&course).Error
 	if err != nil {

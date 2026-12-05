@@ -39,10 +39,6 @@ func Resolve(lesson *entities.Lesson, game *entities.TeacherGame) []Word {
 				translation = strings.TrimSpace(item.VocabularyItem.Spanish)
 				id = item.VocabularyItem.ID
 				itemKind = "vocabulary"
-			} else if item.Phrase != nil {
-				term = strings.TrimSpace(item.Phrase.English)
-				translation = strings.TrimSpace(item.Phrase.Spanish)
-				id = item.Phrase.ID
 			} else if item.ContentBankItem != nil {
 				term = strings.TrimSpace(item.ContentBankItem.TargetText)
 				translation = strings.TrimSpace(item.ContentBankItem.PromptText)

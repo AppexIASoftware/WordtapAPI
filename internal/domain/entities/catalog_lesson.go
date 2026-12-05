@@ -142,32 +142,11 @@ func (v *VocabularyItem) BeforeCreate(tx *gorm.DB) error {
 	return nil
 }
 
-// Phrase represents conversational expressions.
-type Phrase struct {
-	ID          string        `gorm:"type:varchar(36);primaryKey" json:"id"`
-	CategoryID  *string       `gorm:"type:varchar(36);index" json:"category_id"`
-	Spanish     string        `gorm:"type:text;not null" json:"spanish"`
-	English     string        `gorm:"type:text;not null" json:"english"`
-	Explanation *string       `gorm:"type:text" json:"explanation"`
-	Status      ContentStatus `gorm:"type:varchar(20);default:'published';not null" json:"status"`
-	CreatedAt   time.Time     `json:"created_at"`
-
-	Category *ContentCategory `gorm:"foreignKey:CategoryID;constraint:OnDelete:SET NULL" json:"category,omitempty"`
-}
-
-func (p *Phrase) BeforeCreate(tx *gorm.DB) error {
-	if p.ID == "" {
-		p.ID = uuid.NewString()
-	}
-	return nil
-}
-
 // LessonItem represents a card or step within a lesson.
 type LessonItem struct {
 	ID                string            `gorm:"type:varchar(36);primaryKey" json:"id"`
 	LessonID          string            `gorm:"type:varchar(36);not null;index:idx_items_lesson_order,priority:1" json:"lesson_id"`
 	VocabularyItemID  *string           `gorm:"type:varchar(36);index" json:"vocabulary_item_id"`
-	PhraseID          *string           `gorm:"type:varchar(36);index" json:"phrase_id"`
 	ContentBankItemID *string           `gorm:"type:varchar(36);index" json:"content_bank_item_id"`
 	ItemType          LessonContentType `gorm:"type:varchar(20);not null" json:"item_type"`
 	ContentText       *string           `gorm:"type:text" json:"content_text"`
@@ -176,7 +155,6 @@ type LessonItem struct {
 
 	Lesson          *Lesson          `gorm:"foreignKey:LessonID;constraint:OnDelete:CASCADE" json:"lesson,omitempty"`
 	VocabularyItem  *VocabularyItem  `gorm:"foreignKey:VocabularyItemID;constraint:OnDelete:SET NULL" json:"vocabulary_item,omitempty"`
-	Phrase          *Phrase          `gorm:"foreignKey:PhraseID;constraint:OnDelete:SET NULL" json:"phrase,omitempty"`
 	ContentBankItem *ContentBankItem `gorm:"foreignKey:ContentBankItemID;constraint:OnDelete:SET NULL" json:"content_bank_item,omitempty"`
 }
 

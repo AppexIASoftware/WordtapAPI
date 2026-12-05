@@ -103,26 +103,6 @@ func (s *UserSession) BeforeCreate(tx *gorm.DB) error {
 	return nil
 }
 
-// AccountToken almacena tokens temporales de verificación de email y recuperación de contraseña.
-type AccountToken struct {
-	ID        string     `gorm:"type:varchar(36);primaryKey" json:"id"`
-	UserID    *string    `gorm:"type:varchar(36);index" json:"user_id"`
-	TokenHash string     `gorm:"type:varchar(255);uniqueIndex;not null" json:"-"`
-	TokenType string     `gorm:"type:varchar(30);not null" json:"token_type"`
-	ExpiresAt time.Time  `gorm:"not null" json:"expires_at"`
-	UsedAt    *time.Time `json:"used_at"`
-	CreatedAt time.Time  `json:"created_at"`
-
-	User *User `gorm:"foreignKey:UserID;constraint:OnDelete:CASCADE" json:"user,omitempty"`
-}
-
-func (t *AccountToken) BeforeCreate(tx *gorm.DB) error {
-	if t.ID == "" {
-		t.ID = uuid.NewString()
-	}
-	return nil
-}
-
 // UserDevice registra dispositivos del usuario y tokens push (FCM/APNs).
 type UserDevice struct {
 	ID         string     `gorm:"type:varchar(36);primaryKey" json:"id"`

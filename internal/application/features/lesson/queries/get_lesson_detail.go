@@ -154,12 +154,6 @@ func (h *GetLessonDetailHandler) Handle(ctx context.Context, query GetLessonDeta
 			if item.VocabularyItem.Definition != nil && itemDTO.Note == "" {
 				itemDTO.Note = *item.VocabularyItem.Definition
 			}
-		} else if item.Phrase != nil {
-			itemDTO.Title = item.Phrase.English
-			itemDTO.Translation = item.Phrase.Spanish
-			if item.Phrase.Explanation != nil && itemDTO.Note == "" {
-				itemDTO.Note = *item.Phrase.Explanation
-			}
 		}
 
 		dto.Items = append(dto.Items, itemDTO)

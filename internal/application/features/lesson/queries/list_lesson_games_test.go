@@ -152,6 +152,7 @@ func TestListLessonGamesHandler(t *testing.T) {
 
 	t.Run("words are derived from lesson cards", func(t *testing.T) {
 		fixture := lessontest.NewFixture()
+		inlineText := `{"en":"How are you?","es":"¿Cómo estás?"}`
 		fixture.Lessons.Lessons["lesson-teacher"].Items = []entities.LessonItem{
 			{
 				ID: "item-vocab-1",
@@ -162,13 +163,9 @@ func TestListLessonGamesHandler(t *testing.T) {
 				},
 			},
 			{
-				ID:        "item-phrase-1",
-				SortOrder: 1,
-				Phrase: &entities.Phrase{
-					ID:      "phrase-1",
-					English: "How are you?",
-					Spanish: "¿Cómo estás?",
-				},
+				ID:          "item-inline-1",
+				SortOrder:   1,
+				ContentText: &inlineText,
 			},
 			{
 				ID:        "item-vault-1",

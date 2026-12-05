@@ -96,7 +96,6 @@ func (r *MySQLAuditRepository) ListContentReports(ctx context.Context, status st
 	var items []entities.ContentReport
 	if err := q.Preload("ReporterUser").
 		Preload("Lesson").
-		Preload("GameQuestion").
 		Order("created_at DESC").
 		Limit(limit).
 		Offset(offset).
@@ -112,7 +111,6 @@ func (r *MySQLAuditRepository) GetContentReportByID(ctx context.Context, id stri
 	if err := r.db.WithContext(ctx).
 		Preload("ReporterUser").
 		Preload("Lesson").
-		Preload("GameQuestion").
 		First(&item, "id = ?", id).Error; err != nil {
 		return nil, err
 	}
