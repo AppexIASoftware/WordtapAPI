@@ -103,9 +103,10 @@ func (r *MySQLDashboardRepository) loadUserStats(ctx context.Context, out *dashQ
 	var courseAccessCount int64
 	if err := r.db.WithContext(ctx).
 		Table("users u").
-		Joins("LEFT JOIN course_access ca ON ca.user_id = u.id AND ca.status = ?", "active").
-		Where("u.role = ? AND (u.access_tier = ? OR ca.id IS NOT NULL)", entities.RoleStudent, entities.AccessTierCourse).
-		Distinct("u.id").
+		Where(
+			"u.role = ? AND (u.access_tier = ? OR EXISTS (SELECT 1 FROM orders o INNER JOIN products p ON p.id = o.product_id WHERE o.user_id = u.id AND o.status = ? AND p.product_type = ?))",
+			entities.RoleStudent, entities.AccessTierCourse, entities.PaymentStatusApproved, entities.ProductTypeOneTimeCourse,
+		).
 		Count(&courseAccessCount).Error; err == nil {
 		out.CourseStudents = courseAccessCount
 	}
@@ -113,23 +114,46 @@ func (r *MySQLDashboardRepository) loadUserStats(ctx context.Context, out *dashQ
 }
 
 func (r *MySQLDashboardRepository) loadCatalogStats(ctx context.Context, out *dashQuery.DashboardCatalogStats) error {
-	var courseRows []statusCountRow
+	var courseRows []struct {
+		OwnerType string
+		Status    string
+		Total     int64
+	}
 	if err := r.db.WithContext(ctx).
 		Model(&entities.Course{}).
-		Select("status, COUNT(*) as total").
-		Group("status").
+		Select("owner_type, status, COUNT(*) as total").
+		Group("owner_type, status").
 		Scan(&courseRows).Error; err != nil {
 		return err
 	}
 	for _, row := range courseRows {
 		out.TotalCourses += row.Total
+		isTeacher := entities.OwnerType(row.OwnerType) == entities.OwnerTypeTeacher
+		if isTeacher {
+			out.TeacherCourses += row.Total
+		} else {
+			out.PlatformCourses += row.Total
+		}
 		switch entities.ContentStatus(row.Status) {
 		case entities.ContentStatusPublished:
-			out.PublishedCourses = row.Total
+			out.PublishedCourses += row.Total
+			if isTeacher {
+				out.TeacherPublished += row.Total
+			} else {
+				out.PlatformPublished += row.Total
+			}
 		case entities.ContentStatusInReview:
-			out.InReviewCourses = row.Total
+			out.InReviewCourses += row.Total
+			if isTeacher {
+				out.TeacherInReview += row.Total
+			}
 		case entities.ContentStatusDraft:
-			out.DraftCourses = row.Total
+			out.DraftCourses += row.Total
+			if isTeacher {
+				out.TeacherDrafts += row.Total
+			} else {
+				out.PlatformDrafts += row.Total
+			}
 		}
 	}
 
@@ -150,8 +174,24 @@ func (r *MySQLDashboardRepository) loadCatalogStats(ctx context.Context, out *da
 		}
 	}
 
-	if err := r.db.WithContext(ctx).Model(&entities.ContentBankItem{}).Count(&out.TotalVaultItems).Error; err != nil {
+	var vaultRows []struct {
+		OwnerScope string
+		Total      int64
+	}
+	if err := r.db.WithContext(ctx).
+		Model(&entities.ContentBankItem{}).
+		Select("CASE WHEN created_by IS NULL THEN 'platform' ELSE 'teacher' END AS owner_scope, COUNT(*) AS total").
+		Group("owner_scope").
+		Scan(&vaultRows).Error; err != nil {
 		return err
+	}
+	for _, row := range vaultRows {
+		out.TotalVaultItems += row.Total
+		if row.OwnerScope == "teacher" {
+			out.TeacherVaultItems += row.Total
+		} else {
+			out.PlatformVaultItems += row.Total
+		}
 	}
 	if err := r.db.WithContext(ctx).Model(&entities.TeacherGame{}).Count(&out.TotalGames).Error; err != nil {
 		return err

@@ -23,9 +23,18 @@ type DashboardCatalogStats struct {
 	PublishedCourses    int64 `json:"published_courses"`
 	InReviewCourses     int64 `json:"in_review_courses"`
 	DraftCourses        int64 `json:"draft_courses"`
+	PlatformCourses     int64 `json:"platform_courses"`
+	PlatformPublished   int64 `json:"platform_published"`
+	PlatformDrafts      int64 `json:"platform_drafts"`
+	TeacherCourses      int64 `json:"teacher_courses"`
+	TeacherPublished    int64 `json:"teacher_published"`
+	TeacherInReview     int64 `json:"teacher_in_review"`
+	TeacherDrafts       int64 `json:"teacher_drafts"`
 	PendingTeacherApps  int64 `json:"pending_teacher_apps"`
 	ApprovedTeacherApps int64 `json:"approved_teacher_apps"`
 	TotalVaultItems     int64 `json:"total_vault_items"`
+	PlatformVaultItems  int64 `json:"platform_vault_items"`
+	TeacherVaultItems   int64 `json:"teacher_vault_items"`
 	TotalGames          int64 `json:"total_games"`
 	TotalClassrooms     int64 `json:"total_classrooms"`
 }
