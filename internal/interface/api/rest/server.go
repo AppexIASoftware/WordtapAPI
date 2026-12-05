@@ -180,6 +180,9 @@ func NewServer(db *gorm.DB) (*Server, error) {
 	updateLessonGameHandler := lessonCmd.NewUpdateLessonGameHandler(lessonRepo, courseRepo, lessonGameRepo)
 	unlinkLessonGameHandler := lessonCmd.NewUnlinkLessonGameHandler(lessonRepo, courseRepo, lessonGameRepo)
 	listLessonGamesHandler := lessonQuery.NewListLessonGamesHandler(lessonRepo, courseRepo, lessonGameRepo).WithContentPolicy(contentPolicy)
+	if progressReader, ok := lessonGameRepo.(lessonQuery.LessonGameProgressReader); ok {
+		listLessonGamesHandler.WithProgressReader(progressReader)
+	}
 
 	// Vault Command & Query handlers
 	listVaultTypesHandler := vaultQuery.NewListVaultTypesHandler(contentBankRepo)

@@ -133,23 +133,73 @@ func (r *MySQLUserRepository) RecordGameVictory(ctx context.Context, params doma
 				return err
 			}
 			wasCompleted := prog.CompletedAt != nil || prog.ProgressPercent >= 100.0
-			if params.WordsPracticed > prog.TotalItems {
-				prog.TotalItems = params.WordsPracticed
+			allGamesDone := true
+			totalRequired := int64(0)
+			completedRequired := int64(0)
+
+			if params.TeacherGameID != "" {
+				ulg := entities.UserLessonGame{
+					UserID:        params.UserID,
+					LessonID:      params.LessonID,
+					TeacherGameID: params.TeacherGameID,
+					StarsEarned:   params.StarsEarned,
+					CompletedAt:   now,
+				}
+				if err := tx.Clauses(clause.OnConflict{
+					Columns: []clause.Column{{Name: "user_id"}, {Name: "lesson_id"}, {Name: "teacher_game_id"}},
+					DoUpdates: clause.Assignments(map[string]any{
+						"stars_earned": gorm.Expr("GREATEST(stars_earned, ?)", params.StarsEarned),
+						"completed_at": now,
+					}),
+				}).Create(&ulg).Error; err != nil {
+					return err
+				}
+
+				if err := tx.Table("lesson_games lg").
+					Joins("INNER JOIN teacher_games tg ON tg.id = lg.teacher_game_id AND tg.is_active = ?", true).
+					Where("lg.lesson_id = ? AND lg.is_required = ?", params.LessonID, true).
+					Count(&totalRequired).Error; err != nil {
+					return err
+				}
+				if totalRequired > 0 {
+					if err := tx.Table("user_lesson_games ulg").
+						Joins("INNER JOIN lesson_games lg ON lg.lesson_id = ulg.lesson_id AND lg.teacher_game_id = ulg.teacher_game_id AND lg.is_required = ?", true).
+						Joins("INNER JOIN teacher_games tg ON tg.id = lg.teacher_game_id AND tg.is_active = ?", true).
+						Where("ulg.user_id = ? AND ulg.lesson_id = ?", params.UserID, params.LessonID).
+						Count(&completedRequired).Error; err != nil {
+						return err
+					}
+					allGamesDone = completedRequired >= totalRequired
+				}
 			}
-			if prog.TotalItems <= 0 {
-				prog.TotalItems = 1
+
+			if allGamesDone {
+				if params.WordsPracticed > prog.TotalItems {
+					prog.TotalItems = params.WordsPracticed
+				}
+				if prog.TotalItems <= 0 {
+					prog.TotalItems = 1
+				}
+				prog.CompletedItems = prog.TotalItems
+				prog.ProgressPercent = 100.0
+				prog.CompletedAt = &now
+				prog.UpdatedAt = now
+				if err := tx.Save(&prog).Error; err != nil {
+					return err
+				}
+				if !wasCompleted {
+					stats.LessonsCompleted++
+				}
+				res.LessonCompleted = true
+			} else {
+				prog.TotalItems = int(totalRequired)
+				prog.CompletedItems = int(completedRequired)
+				prog.ProgressPercent = (float64(completedRequired) * 100.0) / float64(totalRequired)
+				prog.UpdatedAt = now
+				if err := tx.Save(&prog).Error; err != nil {
+					return err
+				}
 			}
-			prog.CompletedItems = prog.TotalItems
-			prog.ProgressPercent = 100.0
-			prog.CompletedAt = &now
-			prog.UpdatedAt = now
-			if err := tx.Save(&prog).Error; err != nil {
-				return err
-			}
-			if !wasCompleted {
-				stats.LessonsCompleted++
-			}
-			res.LessonCompleted = true
 		}
 
 		stats.RecordVictory(params.StarsEarned, params.WordsPracticed, now)

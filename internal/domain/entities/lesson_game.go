@@ -29,3 +29,20 @@ func (lg *LessonGame) BeforeCreate(tx *gorm.DB) error {
 	}
 	return nil
 }
+
+// UserLessonGame tracks per-user completion of each game linked to a lesson.
+type UserLessonGame struct {
+	ID            string    `gorm:"type:varchar(36);primaryKey" json:"id"`
+	UserID        string    `gorm:"type:varchar(36);not null;uniqueIndex:uq_user_lesson_game,priority:1" json:"user_id"`
+	LessonID      string    `gorm:"type:varchar(36);not null;uniqueIndex:uq_user_lesson_game,priority:2;index" json:"lesson_id"`
+	TeacherGameID string    `gorm:"type:varchar(36);not null;uniqueIndex:uq_user_lesson_game,priority:3;index" json:"teacher_game_id"`
+	StarsEarned   int       `gorm:"default:0;not null" json:"stars_earned"`
+	CompletedAt   time.Time `json:"completed_at"`
+}
+
+func (ulg *UserLessonGame) BeforeCreate(tx *gorm.DB) error {
+	if ulg.ID == "" {
+		ulg.ID = uuid.NewString()
+	}
+	return nil
+}

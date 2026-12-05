@@ -38,6 +38,8 @@ type LessonGameDTO struct {
 	IsGlobal         bool                `json:"is_global"`
 	IsActive         bool                `json:"is_active"`
 	IsRequired       bool                `json:"is_required"`
+	IsCompleted      bool                `json:"is_completed"`
+	IsLocked         bool                `json:"is_locked"`
 	SortOrder        int                 `json:"sort_order"`
 	UsageCount       int                 `json:"usage_count"`
 	LevelWarning     string              `json:"level_warning,omitempty"`
@@ -80,15 +82,25 @@ type ListLessonGamesQuery struct {
 	RequesterRole entities.UserRole
 }
 
+type LessonGameProgressReader interface {
+	CompletedGameIDs(ctx context.Context, userID, lessonID string) (map[string]bool, error)
+}
+
 type ListLessonGamesHandler struct {
-	lessonRepo repositories.LessonRepository
-	courseRepo repositories.CourseRepository
-	linkRepo   repositories.LessonGameRepository
-	policy     *access.ContentPolicy
+	lessonRepo     repositories.LessonRepository
+	courseRepo     repositories.CourseRepository
+	linkRepo       repositories.LessonGameRepository
+	policy         *access.ContentPolicy
+	progressReader LessonGameProgressReader
 }
 
 func (h *ListLessonGamesHandler) WithContentPolicy(policy *access.ContentPolicy) *ListLessonGamesHandler {
 	h.policy = policy
+	return h
+}
+
+func (h *ListLessonGamesHandler) WithProgressReader(reader LessonGameProgressReader) *ListLessonGamesHandler {
+	h.progressReader = reader
 	return h
 }
 
@@ -153,7 +165,15 @@ func (h *ListLessonGamesHandler) Handle(ctx context.Context, query ListLessonGam
 		return nil, err
 	}
 
+	completedMap := map[string]bool{}
+	if h.progressReader != nil && strings.TrimSpace(query.RequesterID) != "" {
+		if m, err := h.progressReader.CompletedGameIDs(ctx, query.RequesterID, query.LessonID); err == nil {
+			completedMap = m
+		}
+	}
+
 	dtos := make([]LessonGameDTO, 0, len(visible))
+	prevRequiredCompleted := true
 	for _, link := range visible {
 		dto := ToLessonGameDTO(link)
 		dto.UsageCount = usage[link.TeacherGameID]
@@ -161,6 +181,11 @@ func (h *ListLessonGamesHandler) Handle(ctx context.Context, query ListLessonGam
 			entities.CompareLevels(course.Level, link.TeacherGame.Level),
 		)
 		dto.Words = gamecontent.Resolve(lesson, link.TeacherGame)
+		dto.IsCompleted = completedMap[link.TeacherGameID]
+		dto.IsLocked = !canManage && !prevRequiredCompleted
+		if dto.IsRequired && !dto.IsCompleted {
+			prevRequiredCompleted = false
+		}
 		dtos = append(dtos, dto)
 	}
 

@@ -91,3 +91,22 @@ func (r *MySQLLessonGameRepository) NextSortOrder(ctx context.Context, lessonID 
 func (r *MySQLLessonGameRepository) CountByGameIDs(ctx context.Context, ids []string) (map[string]int, error) {
 	return countLessonGamesByGameIDs(ctx, r.db, ids)
 }
+
+// CompletedGameIDs returns a set of teacher_game_id values completed by the user in a lesson.
+func (r *MySQLLessonGameRepository) CompletedGameIDs(ctx context.Context, userID, lessonID string) (map[string]bool, error) {
+	out := make(map[string]bool)
+	if userID == "" || lessonID == "" {
+		return out, nil
+	}
+	var ids []string
+	if err := r.db.WithContext(ctx).
+		Model(&entities.UserLessonGame{}).
+		Where("user_id = ? AND lesson_id = ?", userID, lessonID).
+		Pluck("teacher_game_id", &ids).Error; err != nil {
+		return nil, err
+	}
+	for _, id := range ids {
+		out[id] = true
+	}
+	return out, nil
+}

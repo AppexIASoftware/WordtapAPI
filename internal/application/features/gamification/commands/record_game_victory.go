@@ -10,6 +10,7 @@ import (
 type RecordGameVictoryCommand struct {
 	UserID         string
 	LessonID       string
+	TeacherGameID  string
 	StarsEarned    int
 	WordsPracticed int
 }
@@ -42,6 +43,7 @@ func (h *RecordGameVictoryHandler) Handle(ctx context.Context, cmd RecordGameVic
 	return h.statsRepo.RecordGameVictory(ctx, repositories.RecordProgressParams{
 		UserID:         cmd.UserID,
 		LessonID:       cmd.LessonID,
+		TeacherGameID:  cmd.TeacherGameID,
 		StarsEarned:    stars,
 		WordsPracticed: words,
 	})

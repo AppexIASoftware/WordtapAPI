@@ -37,6 +37,7 @@ type StaffRepository interface {
 type RecordProgressParams struct {
 	UserID         string
 	LessonID       string
+	TeacherGameID  string
 	StarsEarned    int
 	WordsPracticed int
 }
