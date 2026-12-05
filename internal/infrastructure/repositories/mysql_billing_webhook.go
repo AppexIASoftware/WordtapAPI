@@ -166,7 +166,7 @@ func (r *MySQLBillingRepository) ListMonetizationOverviewCourses(ctx context.Con
 	rows := make([]AdminMonetizationCourseRow, 0)
 	query := r.db.WithContext(ctx).
 		Table("courses c").
-		Select(`c.id, c.title, c.level, c.access_tier, c.price_cents, c.currency,
+		Select(`c.id, c.title, c.level, c.status, c.access_tier, c.price_cents, c.currency,
 			COALESCE(c.created_by, '') AS author_id,
 			COALESCE(u.name, '') AS author_name,
 			COUNT(o.id) AS sales,
@@ -179,11 +179,11 @@ func (r *MySQLBillingRepository) ListMonetizationOverviewCourses(ctx context.Con
 		Joins("LEFT JOIN products p ON p.course_id = c.id").
 		Joins("LEFT JOIN orders o ON o.product_id = p.id AND o.status = ? AND o.provider = ?", entities.PaymentStatusApproved, "paypal").
 		Where("c.owner_type = ?", entities.OwnerTypeTeacher).
-		Group("c.id, c.title, c.level, c.access_tier, c.price_cents, c.currency, c.created_by, u.name").
+		Group("c.id, c.title, c.level, c.status, c.access_tier, c.price_cents, c.currency, c.created_by, u.name").
 		Order("revenue_cents DESC, c.created_at DESC")
 
 	if strings.TrimSpace(instructorID) != "" {
-		query = query.Where("c.created_by = ?", strings.TrimSpace(instructorID))
+		query = query.Where("c.created_by = ? AND c.status = ?", strings.TrimSpace(instructorID), entities.ContentStatusPublished)
 	}
 	if err := query.Scan(&rows).Error; err != nil {
 		return nil, err

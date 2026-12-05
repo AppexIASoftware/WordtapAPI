@@ -44,6 +44,7 @@ type AdminMonetizationCourseRow struct {
 	ID                         string              `json:"id"`
 	Title                      string              `json:"title"`
 	Level                      string              `json:"level"`
+	Status                     string              `json:"status"`
 	AccessTier                 entities.AccessTier `json:"access_tier"`
 	PriceCents                 int                 `json:"price_cents"`
 	Currency                   string              `json:"currency"`
