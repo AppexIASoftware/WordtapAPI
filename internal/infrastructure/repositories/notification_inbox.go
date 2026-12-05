@@ -89,6 +89,40 @@ func (r *MySQLNotificationInbox) MarkRead(ctx context.Context, userID, id string
 	return count > 0, err
 }
 
+func (r *MySQLNotificationInbox) MarkAllRead(ctx context.Context, userID string) (int64, error) {
+	markAllFn := func(db *gorm.DB) (int64, error) {
+		if err := db.WithContext(ctx).Exec(`
+			UPDATE classroom_notifications cn
+			INNER JOIN (
+				SELECT classroom_notification_id, COUNT(*) AS cnt
+				FROM notifications
+				WHERE user_id = ? AND is_read = ? AND classroom_notification_id IS NOT NULL
+				GROUP BY classroom_notification_id
+			) agg ON agg.classroom_notification_id = cn.id
+			SET cn.read_count = cn.read_count + agg.cnt,
+			    cn.status = CASE WHEN cn.status IN ('partial', 'failed') THEN 'sent' ELSE cn.status END
+		`, userID, false).Error; err != nil {
+			return 0, err
+		}
+
+		result := db.WithContext(ctx).Model(&entities.Notification{}).
+			Where("user_id = ? AND is_read = ?", userID, false).
+			Updates(map[string]any{"is_read": true, "read_at": time.Now().UTC()})
+		return result.RowsAffected, result.Error
+	}
+
+	if r.db.DryRun {
+		return markAllFn(r.db)
+	}
+	var updated int64
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var txErr error
+		updated, txErr = markAllFn(tx)
+		return txErr
+	})
+	return updated, err
+}
+
 func (r *MySQLNotificationInbox) Create(ctx context.Context, n *entities.Notification) error {
 	return r.db.WithContext(ctx).Create(n).Error
 }

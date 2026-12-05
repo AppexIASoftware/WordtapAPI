@@ -16,6 +16,7 @@ func NewInboxRouter(repo inbox.Repository) *InboxRouter { return &InboxRouter{re
 func (r *InboxRouter) RegisterRoutes(v1 *echo.Group, auth echo.MiddlewareFunc) {
 	v1.GET("/notifications", r.List, auth)
 	v1.GET("/notifications/unread-count", r.UnreadCount, auth)
+	v1.PUT("/notifications/read-all", r.MarkAllRead, auth)
 	v1.PUT("/notifications/:id/read", r.MarkRead, auth)
 }
 
@@ -72,4 +73,20 @@ func (r *InboxRouter) MarkRead(c *echo.Context) error {
 		return response.Fail(c, http.StatusNotFound, "No se encontró la notificación.")
 	}
 	return c.JSON(http.StatusOK, map[string]any{"success": true})
+}
+
+func (r *InboxRouter) MarkAllRead(c *echo.Context) error {
+	user, ok := c.Get("user_id").(string)
+	if !ok || user == "" {
+		return response.Fail(c, http.StatusUnauthorized, "Sesión no válida.")
+	}
+	bulk, ok := r.repo.(inbox.ReadAllRepository)
+	if !ok {
+		return response.Fail(c, http.StatusInternalServerError, "No se pudieron actualizar las notificaciones.")
+	}
+	updated, err := bulk.MarkAllRead(c.Request().Context(), user)
+	if err != nil {
+		return response.Fail(c, http.StatusInternalServerError, "No se pudieron actualizar las notificaciones.")
+	}
+	return c.JSON(http.StatusOK, map[string]any{"success": true, "data": map[string]any{"updated": updated}})
 }

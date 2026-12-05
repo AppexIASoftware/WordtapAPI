@@ -22,6 +22,7 @@ func TestInboxRequiresBearerToken(t *testing.T) {
 	for _, route := range []struct{ method, path string }{
 		{"GET", "/api/v1/notifications"},
 		{"GET", "/api/v1/notifications/unread-count"},
+		{"PUT", "/api/v1/notifications/read-all"},
 		{"PUT", "/api/v1/notifications/b2a3a528-4591-4bee-bfbb-88e06965d87c/read"},
 	} {
 		rec := httptest.NewRecorder()

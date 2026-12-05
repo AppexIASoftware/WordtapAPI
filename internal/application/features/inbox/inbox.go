@@ -56,3 +56,7 @@ type Repository interface {
 	Create(context.Context, *entities.Notification) error
 	CreateBatch(context.Context, []entities.Notification) error
 }
+
+type ReadAllRepository interface {
+	MarkAllRead(context.Context, string) (int64, error)
+}

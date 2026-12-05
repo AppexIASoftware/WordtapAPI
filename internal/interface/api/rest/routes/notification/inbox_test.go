@@ -36,6 +36,11 @@ func (f *inboxFake) MarkRead(_ context.Context, user, _ string) (bool, error) {
 	f.calls++
 	return f.found, f.err
 }
+func (f *inboxFake) MarkAllRead(_ context.Context, user string) (int64, error) {
+	f.user = user
+	f.calls++
+	return 3, f.err
+}
 func (f *inboxFake) Create(_ context.Context, _ *entities.Notification) error {
 	f.calls++
 	return f.err
@@ -59,6 +64,9 @@ func TestInboxRoutes(t *testing.T) {
 		{"bad cursor", "GET", "/notifications?cursor=invalid", "owner", false, nil, 400, 0},
 		{"count", "GET", "/notifications/unread-count", "owner", false, nil, 200, 1},
 		{"read", "PUT", "/notifications/" + id + "/read", "owner", true, nil, 200, 1},
+		{"read all", "PUT", "/notifications/read-all", "owner", false, nil, 200, 1},
+		{"read all unauthorized", "PUT", "/notifications/read-all", "", false, nil, 401, 0},
+		{"read all failure", "PUT", "/notifications/read-all", "owner", false, errors.New("secret"), 500, 1},
 		{"foreign or missing", "PUT", "/notifications/" + id + "/read", "owner", false, nil, 404, 1},
 		{"invalid id", "PUT", "/notifications/bad/read", "owner", false, nil, 400, 0},
 		{"failure", "GET", "/notifications", "owner", false, errors.New("secret"), 500, 1},
