@@ -2,6 +2,7 @@ package mysql
 
 import (
 	"fmt"
+	"log"
 	"net/url"
 	"os"
 	"strings"
@@ -115,10 +116,20 @@ func NewConnection() (*gorm.DB, error) {
 
 	fmt.Println("Connecting to MySQL with high-performance configuration...")
 
+	gormLogger := logger.New(
+		log.New(os.Stdout, "\r\n", log.LstdFlags),
+		logger.Config{
+			SlowThreshold:             time.Second,
+			LogLevel:                  logger.Warn,
+			IgnoreRecordNotFoundError: true,
+			Colorful:                  false,
+		},
+	)
+
 	db, err := gorm.Open(mysql.Open(dsn), &gorm.Config{
 		PrepareStmt:            true, // Caché interno de sentencias preparadas en GORM
 		SkipDefaultTransaction: true, // Omite transacciones automáticas en operaciones individuales (60% más rápido)
-		Logger:                 logger.Default.LogMode(logger.Warn), // Silencia logging I/O síncrono que frena peticiones
+		Logger:                 gormLogger,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to open MySQL connection: %w", err)
@@ -130,10 +141,10 @@ func NewConnection() (*gorm.DB, error) {
 		return nil, fmt.Errorf("failed to get generic database object: %w", err)
 	}
 
-	sqlDB.SetMaxIdleConns(25)
+	sqlDB.SetMaxIdleConns(10)
 	sqlDB.SetMaxOpenConns(50)
-	sqlDB.SetConnMaxIdleTime(3 * time.Minute)
-	sqlDB.SetConnMaxLifetime(15 * time.Minute)
+	sqlDB.SetConnMaxIdleTime(30 * time.Second)
+	sqlDB.SetConnMaxLifetime(3 * time.Minute)
 
 	// Verificación de conectividad inmediata
 	if err := sqlDB.Ping(); err != nil {

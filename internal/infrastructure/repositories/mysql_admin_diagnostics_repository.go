@@ -502,8 +502,7 @@ func resolveGlobalCandidateStudents(ctx context.Context, db *gorm.DB, courseID, 
 				SELECT 1
 				FROM user_vocabularies uv
 				INNER JOIN lesson_items li ON (
-					(uv.content_bank_item_id IS NOT NULL AND uv.content_bank_item_id <> '' AND li.content_bank_item_id = uv.content_bank_item_id)
-					OR (uv.vocabulary_item_id IS NOT NULL AND uv.vocabulary_item_id <> '' AND li.vocabulary_item_id = uv.vocabulary_item_id)
+					uv.content_bank_item_id IS NOT NULL AND uv.content_bank_item_id <> '' AND li.content_bank_item_id = uv.content_bank_item_id
 				)
 				INNER JOIN lessons l ON l.id = li.lesson_id
 				WHERE uv.user_id = u.id AND l.course_id = ?

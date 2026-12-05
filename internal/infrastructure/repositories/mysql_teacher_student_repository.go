@@ -172,10 +172,7 @@ func scopeVocabToCourses(courseIDs []string) func(*gorm.DB) *gorm.DB {
 			WHERE l.course_id IN ?
 			AND c.status = ?
 			AND l.status = ?
-			AND (
-				(uv.content_bank_item_id IS NOT NULL AND uv.content_bank_item_id <> '' AND li.content_bank_item_id = uv.content_bank_item_id)
-				OR (uv.vocabulary_item_id IS NOT NULL AND uv.vocabulary_item_id <> '' AND li.vocabulary_item_id = uv.vocabulary_item_id)
-			)
+			AND (uv.content_bank_item_id IS NOT NULL AND uv.content_bank_item_id <> '' AND li.content_bank_item_id = uv.content_bank_item_id)
 		)`, courseIDs, entities.ContentStatusPublished, entities.ContentStatusPublished)
 	}
 }
