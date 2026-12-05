@@ -13,6 +13,8 @@ type TeacherDashboardResponse struct {
 	TotalStudents       int64     `json:"total_students"`
 	RetentionPercent    float64   `json:"retention_percent"`
 	VaultItems          int64     `json:"vault_items"`
+	OwnVaultItems       int64     `json:"own_vault_items"`
+	OfficialVaultItems  int64     `json:"official_vault_items"`
 	VaultBanks          int64     `json:"vault_banks"`
 	RevenueCents        int64     `json:"revenue_cents"`
 	PaidOrders          int64     `json:"paid_orders"`

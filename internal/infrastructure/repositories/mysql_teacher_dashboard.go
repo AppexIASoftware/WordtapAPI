@@ -93,19 +93,22 @@ func (r *MySQLDashboardRepository) GetTeacherDashboard(ctx context.Context, inst
 	}
 
 	var vaultKPIs struct {
-		VaultItems int64
-		VaultBanks int64
+		OfficialVaultItems int64
+		OwnVaultItems      int64
+		VaultBanks         int64
 	}
-	vaultSQL := "SELECT (SELECT COUNT(*) FROM content_bank_items WHERE created_by IS NULL) AS vault_items, (SELECT COUNT(*) FROM content_bank_types WHERE is_active = ?) AS vault_banks"
+	vaultSQL := "SELECT (SELECT COUNT(*) FROM content_bank_items WHERE created_by IS NULL) AS official_vault_items, 0 AS own_vault_items, (SELECT COUNT(*) FROM content_bank_types WHERE is_active = ?) AS vault_banks"
 	vaultArgs := []any{true}
 	if instructorID != "" {
-		vaultSQL = "SELECT (SELECT COUNT(*) FROM content_bank_items WHERE created_by IS NULL OR created_by = ?) AS vault_items, (SELECT COUNT(*) FROM content_bank_types WHERE is_active = ?) AS vault_banks"
+		vaultSQL = "SELECT (SELECT COUNT(*) FROM content_bank_items WHERE created_by IS NULL) AS official_vault_items, (SELECT COUNT(*) FROM content_bank_items WHERE created_by = ?) AS own_vault_items, (SELECT COUNT(*) FROM content_bank_types WHERE is_active = ?) AS vault_banks"
 		vaultArgs = []any{instructorID, true}
 	}
 	if err := r.db.WithContext(ctx).Raw(vaultSQL, vaultArgs...).Scan(&vaultKPIs).Error; err != nil {
 		return nil, err
 	}
-	res.VaultItems = vaultKPIs.VaultItems
+	res.OfficialVaultItems = vaultKPIs.OfficialVaultItems
+	res.OwnVaultItems = vaultKPIs.OwnVaultItems
+	res.VaultItems = vaultKPIs.OfficialVaultItems + vaultKPIs.OwnVaultItems
 	res.VaultBanks = vaultKPIs.VaultBanks
 
 	if instructorID == "" {

@@ -59,8 +59,8 @@ func (c *stubConn) QueryContext(_ context.Context, query string, _ []driver.Name
 	switch {
 	case strings.Contains(lower, "total_students"):
 		return &stubRows{cols: []string{"total_students", "avg_streak", "retained"}, data: [][]driver.Value{{int64(10), 4.5, int64(6)}}}, nil
-	case strings.Contains(lower, "vault_items"):
-		return &stubRows{cols: []string{"vault_items", "vault_banks"}, data: [][]driver.Value{{int64(25), int64(9)}}}, nil
+	case strings.Contains(lower, "official_vault_items"):
+		return &stubRows{cols: []string{"official_vault_items", "own_vault_items", "vault_banks"}, data: [][]driver.Value{{int64(20), int64(5), int64(9)}}}, nil
 	case strings.Contains(lower, "active_subs"):
 		return &stubRows{cols: []string{"total_cents", "count", "active_subs"}, data: [][]driver.Value{{int64(9900), int64(5), int64(3)}}}, nil
 	case strings.Contains(lower, "total_cents"):
@@ -107,7 +107,7 @@ func TestMySQLTeacherDashboard_InstructorScopingAndRoundTripBudget(t *testing.T)
 	if res.TotalStudents != 10 || res.ActiveStudents != 4 || res.AvgStreakDays != 4.5 || res.RetentionPercent != 60.0 {
 		t.Fatalf("unexpected student KPIs: %+v", res)
 	}
-	if res.VaultItems != 25 || res.VaultBanks != 9 || res.ActiveSubscriptions != 0 || res.RevenueCents != 2500 || res.PaidOrders != 2 {
+	if res.VaultItems != 25 || res.OfficialVaultItems != 20 || res.OwnVaultItems != 5 || res.VaultBanks != 9 || res.ActiveSubscriptions != 0 || res.RevenueCents != 2500 || res.PaidOrders != 2 {
 		t.Fatalf("unexpected vault/billing KPIs: %+v", res)
 	}
 
@@ -119,7 +119,7 @@ func TestMySQLTeacherDashboard_InstructorScopingAndRoundTripBudget(t *testing.T)
 		if strings.Contains(sqlText, "FROM subscriptions") {
 			t.Fatalf("platform subscriptions table queried for instructor scope: %s", sqlText)
 		}
-		if strings.Contains(sqlText, "content_bank_items") && strings.Contains(sqlText, "created_by IS NULL OR created_by = ?") {
+		if strings.Contains(sqlText, "content_bank_items") && strings.Contains(sqlText, "created_by IS NULL") && strings.Contains(sqlText, "created_by = ?") {
 			sawVaultCreatedBy = true
 		}
 		if strings.Contains(sqlText, "classroom_enrollments") && strings.Contains(sqlText, "cl.teacher_id = ?") && strings.Contains(sqlText, "c.owner_type = ?") {
