@@ -360,6 +360,7 @@ func NewServer(db *gorm.DB) (*Server, error) {
 	vaultRouter.WithAuditRepo(auditRepo).RegisterRoutes(v1, authRequired, staffRoles, canAuthorVault, instructorOrAdmin)
 	classroomRouter.RegisterRoutes(v1, authRequired, canCreateClassrooms)
 	studentClassroomRouter.RegisterRoutes(v1, authRequired, studentOnly, restMiddleware.IPRateLimiter(5, 10))
+	registerTutor(v1, userRepo, authRequired, studentOnly)
 	gameRouter.RegisterRoutes(v1, authRequired, canTuneGames, adminOnly)
 	gameStudentRouter.RegisterRoutes(v1, authRequired)
 	livesRouter.RegisterRoutes(v1, authRequired)

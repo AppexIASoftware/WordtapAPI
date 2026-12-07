@@ -2,6 +2,7 @@
 .env.*
 !.env.example
 tmp/
+storage/
 *.exe
 *.exe~
 *.dll
