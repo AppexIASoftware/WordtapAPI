@@ -45,7 +45,9 @@ curl -X POST http://localhost:8080/api/v1/tutor/turns \
 
 `response_lang` devuelve `"es"` por defecto en bienvenida o cuando el alumno se expresa/pregunta en español, y `"en"` cuando practica en inglés (o mezcla palabras dentro de práctica en inglés). El prompt restringe al instructor exclusivamente a enseñanza y práctica de inglés, rechazando con cortesía peticiones fuera de dominio. El campo opcional `summary` (entrada) / `session_memory` (salida, máx. 280 caracteres) compacta el hilo cuando la sesión supera seis intervenciones; `/welcome` comparte caché global (`24h` LRU, máx. 128 entradas) y los turnos iniciales sin historial se cachean por alumno + progreso cuando incluyen contexto personalizado. Límites: 100 caracteres de tema, 800 por mensaje, seis intervenciones previas (o cuatro cuando incluye `summary`), 16 KiB de petición y 360 tokens de salida. Las únicas etiquetas de historial son `user` y `assistant`, y ambas se tratan como contexto no confiable.
 
-`POST /api/v1/tutor/speech` sintetiza hasta 800 caracteres (`{"text":"...","lang":"en"|"es"}`) en `audio/mpeg` (`mp3_22050_32`), cacheado por hash SHA-256 (`X-Tutor-Audio-Cache: hit|miss`, versión `X-Tutor-Audio-Scope`); solo los cache miss consumen cupo diario de síntesis (`40`/alumno, `400`/proceso UTC).
+`POST /api/v1/tutor/speech` sintetiza hasta 800 caracteres (`{"text":"...","lang":"en"|"es","voice_id":"<opcional>"}`) en `audio/mpeg` (`mp3_22050_32`), cacheado por hash SHA-256 (`X-Tutor-Audio-Cache: hit|miss`, versión `X-Tutor-Audio-Scope`); solo los cache miss consumen cupo diario de síntesis (`40`/alumno, `400`/proceso UTC). `GET /api/v1/tutor/voices` devuelve las voces ElevenLabs curadas permitidas y si la síntesis cloud está activa.
+
+`POST /api/v1/tutor/improvements` guarda una corrección `"Una mejora"` (`{"target_text":"...","correction":"...","topic":"..."}`) como frase `draft` del alumno en `content_bank_items` y programa su repaso inicial difícil en `user_vocabularies` (SM-2, sin afectar el catálogo público).
 
 ## Errores, consumo e idempotencia
 

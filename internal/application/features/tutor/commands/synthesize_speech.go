@@ -6,9 +6,21 @@ import (
 	"unicode/utf8"
 )
 
+type VoiceOption struct {
+	ID     string `json:"id"`
+	Label  string `json:"label"`
+	Locale string `json:"locale"`
+}
+
+type VoiceCatalog interface {
+	Voices() []VoiceOption
+	IsAllowedVoice(id string) bool
+}
+
 type SpeechRequest struct {
-	Text string `json:"text"`
-	Lang string `json:"lang"`
+	Text    string `json:"text"`
+	Lang    string `json:"lang"`
+	VoiceID string `json:"voice_id,omitempty"`
 }
 
 type SpeechAudio struct {
@@ -27,9 +39,10 @@ type SpeechCache interface {
 }
 
 type SynthesizeSpeechCommand struct {
-	UserID string `json:"-"`
-	Text   string `json:"text"`
-	Lang   string `json:"lang"`
+	UserID  string `json:"-"`
+	Text    string `json:"text"`
+	Lang    string `json:"lang"`
+	VoiceID string `json:"voice_id"`
 }
 
 // SynthesizeSpeechHandler generates and caches tutor speech audio with daily miss budgeting.
@@ -43,6 +56,16 @@ func NewSynthesizeSpeechHandler(synth SpeechSynthesizer, cache SpeechCache, budg
 	return &SynthesizeSpeechHandler{synth: synth, cache: cache, budget: budget}
 }
 
+func (h *SynthesizeSpeechHandler) Voices() []VoiceOption {
+	if h == nil || h.synth == nil {
+		return nil
+	}
+	if catalog, ok := h.synth.(VoiceCatalog); ok {
+		return catalog.Voices()
+	}
+	return nil
+}
+
 func (h *SynthesizeSpeechHandler) Handle(ctx context.Context, cmd SynthesizeSpeechCommand) (SpeechAudio, error) {
 	req, err := validateSpeechCommand(cmd)
 	if err != nil {
@@ -50,6 +73,12 @@ func (h *SynthesizeSpeechHandler) Handle(ctx context.Context, cmd SynthesizeSpee
 	}
 	if h.synth == nil || ctx.Err() != nil {
 		return SpeechAudio{}, ErrUnavailable
+	}
+	if req.VoiceID != "" {
+		catalog, ok := h.synth.(VoiceCatalog)
+		if !ok || !catalog.IsAllowedVoice(req.VoiceID) {
+			return SpeechAudio{}, ErrInvalidTurn
+		}
 	}
 
 	if h.cache != nil {
@@ -99,5 +128,9 @@ func validateSpeechCommand(cmd SynthesizeSpeechCommand) (SpeechRequest, error) {
 	if lang != LangEnglish && lang != LangSpanish {
 		return SpeechRequest{}, ErrInvalidTurn
 	}
-	return SpeechRequest{Text: text, Lang: lang}, nil
+	voiceID := strings.TrimSpace(cmd.VoiceID)
+	if utf8.RuneCountInString(voiceID) > 64 {
+		return SpeechRequest{}, ErrInvalidTurn
+	}
+	return SpeechRequest{Text: text, Lang: lang, VoiceID: voiceID}, nil
 }

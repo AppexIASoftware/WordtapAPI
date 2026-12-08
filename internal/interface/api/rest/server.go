@@ -360,7 +360,8 @@ func NewServer(db *gorm.DB) (*Server, error) {
 	vaultRouter.WithAuditRepo(auditRepo).RegisterRoutes(v1, authRequired, staffRoles, canAuthorVault, instructorOrAdmin)
 	classroomRouter.RegisterRoutes(v1, authRequired, canCreateClassrooms)
 	studentClassroomRouter.RegisterRoutes(v1, authRequired, studentOnly, restMiddleware.IPRateLimiter(5, 10))
-	registerTutor(v1, userRepo, authRequired, studentOnly)
+	userVocabRepo := infraRepo.NewMySQLUserVocabularyRepository(db).WithSettingRepo(settingRepo)
+	registerTutor(v1, userRepo, userVocabRepo, authRequired, studentOnly)
 	gameRouter.RegisterRoutes(v1, authRequired, canTuneGames, adminOnly)
 	gameStudentRouter.RegisterRoutes(v1, authRequired)
 	livesRouter.RegisterRoutes(v1, authRequired)
@@ -431,7 +432,6 @@ func NewServer(db *gorm.DB) (*Server, error) {
 	vault.NewDispatchRouter(dispatchVaultWordHandler).RegisterRoutes(v1, authRequired, restMiddleware.RequireAnyPermission(rbacEvaluator, access.PermNotificationsClassroomBroadcast, access.PermNotificationsGlobalAnnouncements))
 	myMemoryClient := translationInfra.NewMyMemoryClient(os.Getenv("MYMEMORY_EMAIL"))
 	vocabulary.NewVocabularyRouter(vocabQuery.NewSearchVocabularyHandler(myMemoryClient)).RegisterRoutes(v1, authRequired, restMiddleware.IPRateLimiter(10, 20))
-	userVocabRepo := infraRepo.NewMySQLUserVocabularyRepository(db).WithSettingRepo(settingRepo)
 	vocabulary.NewSM2Router(vocabQuery.NewListDueReviewsHandler(userVocabRepo), vocabCmd.NewRecordSM2ReviewHandler(userVocabRepo)).
 		WithInsightsHandler(vocabQuery.NewGetReviewInsightsHandler(userVocabRepo)).
 		RegisterRoutes(v1, authRequired)

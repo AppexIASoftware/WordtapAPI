@@ -51,6 +51,16 @@ func TestElevenLabsSynthesizesExpectedPayloadAndVoiceRouting(t *testing.T) {
 	if seenPath != "/v1/text-to-speech/voice-es" || seenLang != "es" {
 		t.Fatalf("unexpected ES voice routing: path=%s lang=%s", seenPath, seenLang)
 	}
+
+	if _, err := client.Synthesize(context.Background(), commands.SpeechRequest{Text: "Hello", Lang: "en", VoiceID: "21m00Tcm4TlvDq8ikWAM"}); err != nil {
+		t.Fatalf("explicit curated voice synth failed: %v", err)
+	}
+	if seenPath != "/v1/text-to-speech/21m00Tcm4TlvDq8ikWAM" {
+		t.Fatalf("unexpected explicit voice path=%s", seenPath)
+	}
+	if !client.IsAllowedVoice("voice-en") || !client.IsAllowedVoice("21m00Tcm4TlvDq8ikWAM") || client.IsAllowedVoice("untrusted-id") {
+		t.Fatalf("unexpected voice allowlist result for voices=%+v", client.Voices())
+	}
 }
 
 func TestElevenLabsSanitizesVoiceAndRejectsFailures(t *testing.T) {

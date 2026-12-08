@@ -38,9 +38,10 @@ type audioInflight struct {
 
 // AudioCache provides memory LRU + disk persistence + singleflight for tutor MP3 clips.
 type AudioCache struct {
-	dir          string
-	scopeFor     func(lang string) string
-	ttl          time.Duration
+	dir           string
+	scopeFor      func(lang string) string
+	voiceScopeFor func(lang, voiceID string) string
+	ttl           time.Duration
 	maxEntries   int
 	maxDiskBytes int64
 
@@ -73,24 +74,37 @@ func NewAudioCache(dir string, scopeFor func(lang string) string) *AudioCache {
 	}
 }
 
-func (c *AudioCache) ScopeTag(lang string) string {
+func (c *AudioCache) WithVoiceScope(fn func(lang, voiceID string) string) *AudioCache {
+	c.voiceScopeFor = fn
+	return c
+}
+
+func (c *AudioCache) resolveScope(lang, voiceID string) string {
 	scope := "default"
+	if c.voiceScopeFor != nil {
+		if s := strings.TrimSpace(c.voiceScopeFor(lang, voiceID)); s != "" {
+			return s
+		}
+	}
 	if c.scopeFor != nil {
 		if s := strings.TrimSpace(c.scopeFor(lang)); s != "" {
 			scope = s
 		}
 	}
-	sum := sha256.Sum256([]byte(scope))
+	return scope
+}
+
+func (c *AudioCache) ScopeTag(lang string) string {
+	return c.ScopeTagFor(lang, "")
+}
+
+func (c *AudioCache) ScopeTagFor(lang, voiceID string) string {
+	sum := sha256.Sum256([]byte(c.resolveScope(lang, voiceID)))
 	return hex.EncodeToString(sum[:4])
 }
 
 func (c *AudioCache) keyFor(req commands.SpeechRequest) string {
-	scope := "default"
-	if c.scopeFor != nil {
-		if s := strings.TrimSpace(c.scopeFor(req.Lang)); s != "" {
-			scope = s
-		}
-	}
+	scope := c.resolveScope(req.Lang, req.VoiceID)
 	sum := sha256.Sum256([]byte(scope + "|" + req.Lang + "|" + req.Text))
 	return hex.EncodeToString(sum[:])
 }

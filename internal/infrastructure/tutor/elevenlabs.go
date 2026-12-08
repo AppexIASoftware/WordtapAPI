@@ -63,8 +63,70 @@ func (c *ElevenLabs) VoiceFor(lang string) string {
 	return c.enVoiceID
 }
 
+var presetTeacherVoices = []commands.VoiceOption{
+	{ID: "JBFqnCBsd6RMkjVDRZzb", Label: "George", Locale: "en-US"},
+	{ID: "21m00Tcm4TlvDq8ikWAM", Label: "Rachel", Locale: "en-US"},
+	{ID: "EXAVITQu4vr4xnSDxMaL", Label: "Bella", Locale: "en-US"},
+	{ID: "onwK4e9ZLuTAKqWW03F9", Label: "Daniel", Locale: "en-GB"},
+}
+
+func (c *ElevenLabs) Voices() []commands.VoiceOption {
+	seen := make(map[string]struct{}, len(presetTeacherVoices)+2)
+	out := make([]commands.VoiceOption, 0, len(presetTeacherVoices)+2)
+	appendVoice := func(id, fallbackLabel, locale string) {
+		if id == "" {
+			return
+		}
+		if _, ok := seen[id]; ok {
+			return
+		}
+		seen[id] = struct{}{}
+		label := fallbackLabel
+		resolvedLocale := locale
+		for _, preset := range presetTeacherVoices {
+			if preset.ID == id {
+				label = preset.Label
+				resolvedLocale = preset.Locale
+				break
+			}
+		}
+		out = append(out, commands.VoiceOption{ID: id, Label: label, Locale: resolvedLocale})
+	}
+	appendVoice(c.enVoiceID, "Tutor EN", "en-US")
+	appendVoice(c.esVoiceID, "Tutor ES", "es-ES")
+	for _, preset := range presetTeacherVoices {
+		appendVoice(preset.ID, preset.Label, preset.Locale)
+	}
+	return out
+}
+
+func (c *ElevenLabs) IsAllowedVoice(id string) bool {
+	clean := strings.TrimSpace(id)
+	if clean == "" {
+		return false
+	}
+	for _, voice := range c.Voices() {
+		if voice.ID == clean {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *ElevenLabs) ResolveVoice(lang, requestedID string) string {
+	clean := strings.TrimSpace(requestedID)
+	if clean != "" && c.IsAllowedVoice(clean) {
+		return clean
+	}
+	return c.VoiceFor(lang)
+}
+
 func (c *ElevenLabs) CacheScope(lang string) string {
 	return c.model + "|" + c.VoiceFor(lang)
+}
+
+func (c *ElevenLabs) CacheScopeFor(lang, requestedID string) string {
+	return c.model + "|" + c.ResolveVoice(lang, requestedID)
 }
 
 func (c *ElevenLabs) Synthesize(ctx context.Context, req commands.SpeechRequest) (commands.SpeechAudio, error) {
@@ -75,7 +137,7 @@ func (c *ElevenLabs) Synthesize(ctx context.Context, req commands.SpeechRequest)
 	if lang != commands.LangSpanish {
 		lang = commands.LangEnglish
 	}
-	voiceID := c.VoiceFor(lang)
+	voiceID := c.ResolveVoice(lang, req.VoiceID)
 
 	payload, err := json.Marshal(map[string]any{
 		"text":          req.Text,

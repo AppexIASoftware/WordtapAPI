@@ -43,6 +43,17 @@ type testSpeechSynth struct {
 	err   error
 }
 
+func (s *testSpeechSynth) Voices() []commands.VoiceOption {
+	return []commands.VoiceOption{
+		{ID: "voice-george", Label: "George", Locale: "en-US"},
+		{ID: "voice-rachel", Label: "Rachel", Locale: "en-US"},
+	}
+}
+
+func (s *testSpeechSynth) IsAllowedVoice(id string) bool {
+	return id == "voice-george" || id == "voice-rachel"
+}
+
 func (s *testSpeechSynth) Synthesize(_ context.Context, req commands.SpeechRequest) (commands.SpeechAudio, error) {
 	s.calls++
 	if s.err != nil {
@@ -81,9 +92,19 @@ func testRouterWithSpeech(provider commands.Provider, synth commands.SpeechSynth
 	NewRouter(handler).
 		WithWelcomeHandler(welcome).
 		WithSpeechHandler(speech).
+		WithImprovementHandler(commands.NewSaveImprovementHandler(testProfile{}, &testImprovementStore{})).
 		WithAudioScope(audioScope).
 		RegisterRoutes(e.Group("/api/v1"), auth, studentOnly)
 	return e
+}
+
+type testImprovementStore struct {
+	saved []commands.SaveImprovementCommand
+}
+
+func (s *testImprovementStore) SaveTutorImprovement(_ context.Context, cmd commands.SaveImprovementCommand, cefrLevel string) (*commands.ImprovementResult, error) {
+	s.saved = append(s.saved, cmd)
+	return &commands.ImprovementResult{VocabularyID: "uv-1", ItemID: "cbi-" + cefrLevel}, nil
 }
 
 func testRouter(provider commands.Provider, perStudent, total int) *echo.Echo {
@@ -229,5 +250,26 @@ func TestSpeechCachesStreamsMP3AndEnforcesAuthAndBudget(t *testing.T) {
 	disabled := testRouter(&testProvider{}, 1, 1)
 	if rec := postSpeech(disabled, `{"text":"Hello","lang":"en"}`, "learner-1", "student"); rec.Code != 503 {
 		t.Fatalf("expected 503 when speech disabled, got %d", rec.Code)
+	}
+
+	if rec := postSpeech(e, `{"text":"Hello","lang":"en","voice_id":"not-allowed"}`, "learner-1", "student"); rec.Code != 400 {
+		t.Fatalf("expected 400 for untrusted voice_id, got %d", rec.Code)
+	}
+
+	reqVoices := httptest.NewRequest(http.MethodGet, "/api/v1/tutor/voices", nil)
+	reqVoices.Header.Set("X-Test-User", "learner-1")
+	reqVoices.Header.Set("X-Test-Role", "student")
+	recVoices := httptest.NewRecorder()
+	e.ServeHTTP(recVoices, reqVoices)
+	if recVoices.Code != 200 || !strings.Contains(recVoices.Body.String(), "George") || !strings.Contains(recVoices.Body.String(), `"speech_enabled":true`) {
+		t.Fatalf("GET /tutor/voices unexpected: status=%d body=%s", recVoices.Code, recVoices.Body.String())
+	}
+
+	if rec := postTutorJSON(e, "/api/v1/tutor/improvements", `{"target_text":"","correction":"Tip"}`, "learner-1", "student"); rec.Code != 400 {
+		t.Fatalf("expected 400 on blank improvement target, got %d", rec.Code)
+	}
+	saveRec := postTutorJSON(e, "/api/v1/tutor/improvements", `{"target_text":"Where are you going?","correction":"Usa to antes de lugar.","topic":"Viajes"}`, "learner-1", "student")
+	if saveRec.Code != 200 || !strings.Contains(saveRec.Body.String(), `"vocabulary_id":"uv-1"`) || !strings.Contains(saveRec.Body.String(), `"cbi-B1"`) {
+		t.Fatalf("POST /tutor/improvements unexpected: status=%d body=%s", saveRec.Code, saveRec.Body.String())
 	}
 }

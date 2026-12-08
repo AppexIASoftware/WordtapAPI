@@ -16,10 +16,12 @@ import (
 const maxTurnBytes = 16 * 1024
 
 type Router struct {
-	handler    *commands.SendTurnHandler
-	welcome    *commands.WelcomeHandler
-	speech     *commands.SynthesizeSpeechHandler
-	audioScope func(lang string) string
+	handler         *commands.SendTurnHandler
+	welcome         *commands.WelcomeHandler
+	speech          *commands.SynthesizeSpeechHandler
+	improvements    *commands.SaveImprovementHandler
+	audioScope      func(lang string) string
+	voiceAudioScope func(lang, voiceID string) string
 }
 
 func NewRouter(handler *commands.SendTurnHandler) *Router {
@@ -41,6 +43,16 @@ func (r *Router) WithAudioScope(fn func(lang string) string) *Router {
 	return r
 }
 
+func (r *Router) WithVoiceAudioScope(fn func(lang, voiceID string) string) *Router {
+	r.voiceAudioScope = fn
+	return r
+}
+
+func (r *Router) WithImprovementHandler(improvements *commands.SaveImprovementHandler) *Router {
+	r.improvements = improvements
+	return r
+}
+
 func (r *Router) RegisterRoutes(v1 *echo.Group, auth, studentOnly echo.MiddlewareFunc) {
 	group := v1.Group("/tutor", auth, studentOnly)
 	group.POST("/turns", r.sendTurn)
@@ -50,12 +62,16 @@ func (r *Router) RegisterRoutes(v1 *echo.Group, auth, studentOnly echo.Middlewar
 	if r.speech != nil {
 		group.POST("/speech", r.synthesizeSpeech)
 	}
+	if r.improvements != nil {
+		group.POST("/improvements", r.saveImprovement)
+	}
+	group.GET("/voices", r.listVoices)
 }
 
 func (r *Router) sendTurn(c *echo.Context) error {
-	userID, _ := c.Get("user_id").(string)
-	if userID == "" {
-		return response.Fail(c, http.StatusUnauthorized, "Sesión no válida.")
+	userID, err := requireUserID(c)
+	if err != nil {
+		return err
 	}
 	cmd, err := decodeTurn(c.Request().Body)
 	if err != nil {
@@ -67,9 +83,9 @@ func (r *Router) sendTurn(c *echo.Context) error {
 }
 
 func (r *Router) sendWelcome(c *echo.Context) error {
-	userID, _ := c.Get("user_id").(string)
-	if userID == "" {
-		return response.Fail(c, http.StatusUnauthorized, "Sesión no válida.")
+	userID, err := requireUserID(c)
+	if err != nil {
+		return err
 	}
 	var payload struct {
 		Topic string `json:"topic"`
@@ -89,22 +105,57 @@ func (r *Router) sendWelcome(c *echo.Context) error {
 	return writeTutorOutcome(c, reply, err)
 }
 
+func (r *Router) listVoices(c *echo.Context) error {
+	voices := []commands.VoiceOption{}
+	if r.speech != nil {
+		if catalog := r.speech.Voices(); len(catalog) > 0 {
+			voices = catalog
+		}
+	}
+	return c.JSON(http.StatusOK, map[string]any{
+		"success": true,
+		"data": map[string]any{
+			"voices":         voices,
+			"speech_enabled": len(voices) > 0,
+		},
+	})
+}
+
+func (r *Router) saveImprovement(c *echo.Context) error {
+	userID, err := requireUserID(c)
+	if err != nil {
+		return err
+	}
+	var payload commands.SaveImprovementCommand
+	if err := decodeJSONBody(c.Request().Body, &payload); err != nil {
+		return response.Fail(c, http.StatusBadRequest, "Revisa los datos y vuelve a intentar.")
+	}
+	payload.UserID = userID
+	result, err := r.improvements.Handle(c.Request().Context(), payload)
+	if err != nil {
+		return writeTutorOutcome(c, commands.Reply{}, err)
+	}
+	return c.JSON(http.StatusOK, map[string]any{"success": true, "data": result})
+}
+
 func (r *Router) synthesizeSpeech(c *echo.Context) error {
-	userID, _ := c.Get("user_id").(string)
-	if userID == "" {
-		return response.Fail(c, http.StatusUnauthorized, "Sesión no válida.")
+	userID, err := requireUserID(c)
+	if err != nil {
+		return err
 	}
 	var payload struct {
-		Text string `json:"text"`
-		Lang string `json:"lang"`
+		Text    string `json:"text"`
+		Lang    string `json:"lang"`
+		VoiceID string `json:"voice_id"`
 	}
 	if err := decodeJSONBody(c.Request().Body, &payload); err != nil {
 		return response.Fail(c, http.StatusBadRequest, "Revisa el mensaje y vuelve a intentar.")
 	}
 	audio, err := r.speech.Handle(c.Request().Context(), commands.SynthesizeSpeechCommand{
-		UserID: userID,
-		Text:   payload.Text,
-		Lang:   payload.Lang,
+		UserID:  userID,
+		Text:    payload.Text,
+		Lang:    payload.Lang,
+		VoiceID: payload.VoiceID,
 	})
 	if err != nil {
 		return writeTutorOutcome(c, commands.Reply{}, err)
@@ -114,13 +165,25 @@ func (r *Router) synthesizeSpeech(c *echo.Context) error {
 	} else {
 		c.Response().Header().Set("X-Tutor-Audio-Cache", "miss")
 	}
-	if r.audioScope != nil {
-		if scope := r.audioScope(payload.Lang); scope != "" {
-			c.Response().Header().Set("X-Tutor-Audio-Scope", scope)
-		}
+	var scope string
+	if r.voiceAudioScope != nil {
+		scope = r.voiceAudioScope(payload.Lang, payload.VoiceID)
+	} else if r.audioScope != nil {
+		scope = r.audioScope(payload.Lang)
+	}
+	if scope != "" {
+		c.Response().Header().Set("X-Tutor-Audio-Scope", scope)
 	}
 	c.Response().Header().Set("Cache-Control", "private, max-age=86400")
 	return c.Blob(http.StatusOK, audio.ContentType, audio.Data)
+}
+
+func requireUserID(c *echo.Context) (string, error) {
+	userID, _ := c.Get("user_id").(string)
+	if userID == "" {
+		return "", response.Fail(c, http.StatusUnauthorized, "Sesión no válida.")
+	}
+	return userID, nil
 }
 
 func writeTutorOutcome(c *echo.Context, reply commands.Reply, err error) error {

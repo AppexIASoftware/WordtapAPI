@@ -19,17 +19,19 @@ const (
 	defaultAudioCacheDir  = "storage/tutor_audio_cache"
 )
 
-func registerTutor(v1 *echo.Group, profiles commands.ProfileReader, auth, studentOnly echo.MiddlewareFunc) {
+func registerTutor(v1 *echo.Group, profiles commands.ProfileReader, improvements commands.ImprovementStore, auth, studentOnly echo.MiddlewareFunc) {
 	provider := resolveTutorProvider(os.Getenv)
 	budget := commands.NewDailyBudget(tutorTurnsPerStudent, tutorTurnsPerProcess)
 
 	synth, cacheDir := resolveTutorSpeech(os.Getenv)
 	var speechCache commands.SpeechCache
 	var audioScope func(string) string
+	var voiceAudioScope func(string, string) string
 	if el, ok := synth.(*tutorInfra.ElevenLabs); ok && el != nil {
-		cache := tutorInfra.NewAudioCache(cacheDir, el.CacheScope)
+		cache := tutorInfra.NewAudioCache(cacheDir, el.CacheScope).WithVoiceScope(el.CacheScopeFor)
 		speechCache = cache
 		audioScope = cache.ScopeTag
+		voiceAudioScope = cache.ScopeTagFor
 	}
 	speechBudget := commands.NewDailyBudget(tutorSpeechPerStudent, tutorSpeechPerProcess)
 
@@ -38,11 +40,15 @@ func registerTutor(v1 *echo.Group, profiles commands.ProfileReader, auth, studen
 		sendTurn.WithLearnerContext(learnerReader)
 	}
 
-	tutorRoute.NewRouter(sendTurn).
+	router := tutorRoute.NewRouter(sendTurn).
 		WithWelcomeHandler(commands.NewWelcomeHandler(profiles, provider, budget)).
 		WithSpeechHandler(commands.NewSynthesizeSpeechHandler(synth, speechCache, speechBudget)).
 		WithAudioScope(audioScope).
-		RegisterRoutes(v1, auth, studentOnly)
+		WithVoiceAudioScope(voiceAudioScope)
+	if improvements != nil {
+		router.WithImprovementHandler(commands.NewSaveImprovementHandler(profiles, improvements))
+	}
+	router.RegisterRoutes(v1, auth, studentOnly)
 }
 
 func resolveTutorSpeech(getenv func(string) string) (commands.SpeechSynthesizer, string) {
