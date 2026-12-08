@@ -32,8 +32,9 @@ var allowedPlatformSettingKeys = map[string]bool{
 	"course_min_price_pen":      true,
 	SettingKeyMonetizationPlans: true,
 	SettingKeyMonetizationAdMob: true,
-	access.RBACSettingKey:       true,
-	entities.SettingKeySM2Policy: true,
+	access.RBACSettingKey:        true,
+	entities.SettingKeySM2Policy:   true,
+	entities.SettingKeyTutorPolicy: true,
 }
 
 type monetizationPlansPayload struct {
@@ -144,6 +145,22 @@ func (h *SetPlatformSettingHandler) Handle(ctx context.Context, cmd SetPlatformS
 			return apperrors.New("El formato de configuración de repaso SM-2 no es válido.")
 		}
 		validated, err := entities.ValidateSM2Policy(policy)
+		if err != nil {
+			return apperrors.New(err.Error())
+		}
+		normalized, err := json.Marshal(validated)
+		if err != nil {
+			return err
+		}
+		val = string(normalized)
+	}
+
+	if key == entities.SettingKeyTutorPolicy {
+		var policy entities.TutorPolicy
+		if err := decodeStrictJSON(val, &policy); err != nil {
+			return apperrors.New("El formato de configuración de Tutor IA no es válido.")
+		}
+		validated, err := entities.ValidateTutorPolicy(policy)
 		if err != nil {
 			return apperrors.New(err.Error())
 		}
