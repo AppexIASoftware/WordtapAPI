@@ -30,7 +30,7 @@ curl -X POST http://localhost:8080/api/v1/tutor/welcome \
 {"success":true,"data":{"message":"Hi! Ready to talk about Travel? Where are you going?","correction":"","response_lang":"en"}}
 ```
 
-`POST /api/v1/tutor/welcome` cachea el saludo inicial por `(nivel, tema)` durante 24h (LRU, máx. 128 entradas) con deduplicación en vuelo (`singleflight`) y solo consume cupo en cache miss.
+`POST /api/v1/tutor/welcome` inicia por defecto en español (`"es"`) y cachea el saludo por `(nivel, tema)` durante 24h (LRU, máx. 128 entradas) con deduplicación en vuelo (`singleflight`), consumiendo cupo solo en cache miss.
 
 ```bash
 curl -X POST http://localhost:8080/api/v1/tutor/turns \
@@ -43,7 +43,7 @@ curl -X POST http://localhost:8080/api/v1/tutor/turns \
 {"success":true,"data":{"message":"Where are you travelling?","correction":"Usa ‘to’ antes de un destino: I travel to Paris.","response_lang":"en"}}
 ```
 
-`response_lang` devuelve `"en"` por defecto (práctica en inglés calibrada al nivel) o `"es"` cuando el estudiante pide o necesita orientación explícita en español. El campo opcional `summary` (entrada) / `session_memory` (salida, máx. 280 caracteres) compacta el hilo cuando la sesión supera seis intervenciones; `/welcome` comparte caché global (`24h` LRU, máx. 128 entradas) y los turnos iniciales sin historial se cachean por alumno + progreso cuando incluyen contexto personalizado. Límites: 100 caracteres de tema, 800 por mensaje, seis intervenciones previas (o cuatro cuando incluye `summary`), 16 KiB de petición y 360 tokens de salida. Las únicas etiquetas de historial son `user` y `assistant`, y ambas se tratan como contexto no confiable.
+`response_lang` devuelve `"es"` por defecto en bienvenida o cuando el alumno se expresa/pregunta en español, y `"en"` cuando practica en inglés (o mezcla palabras dentro de práctica en inglés). El prompt restringe al instructor exclusivamente a enseñanza y práctica de inglés, rechazando con cortesía peticiones fuera de dominio. El campo opcional `summary` (entrada) / `session_memory` (salida, máx. 280 caracteres) compacta el hilo cuando la sesión supera seis intervenciones; `/welcome` comparte caché global (`24h` LRU, máx. 128 entradas) y los turnos iniciales sin historial se cachean por alumno + progreso cuando incluyen contexto personalizado. Límites: 100 caracteres de tema, 800 por mensaje, seis intervenciones previas (o cuatro cuando incluye `summary`), 16 KiB de petición y 360 tokens de salida. Las únicas etiquetas de historial son `user` y `assistant`, y ambas se tratan como contexto no confiable.
 
 `POST /api/v1/tutor/speech` sintetiza hasta 800 caracteres (`{"text":"...","lang":"en"|"es"}`) en `audio/mpeg` (`mp3_22050_32`), cacheado por hash SHA-256 (`X-Tutor-Audio-Cache: hit|miss`, versión `X-Tutor-Audio-Scope`); solo los cache miss consumen cupo diario de síntesis (`40`/alumno, `400`/proceso UTC).
 

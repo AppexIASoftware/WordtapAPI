@@ -9,7 +9,7 @@ import (
 const (
 	welcomeCacheTTL    = 24 * time.Hour
 	welcomeMaxEntries  = 128
-	welcomeInitMessage = "Initialize the session with a warm greeting adapted to my level and topic."
+	welcomeInitMessage = "Inicia la sesión con un saludo cálido en español adaptado al nivel del estudiante y al tema si existe."
 )
 
 type WelcomeCommand struct {

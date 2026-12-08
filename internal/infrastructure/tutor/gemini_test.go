@@ -102,3 +102,17 @@ func TestGeminiSanitizesInvalidModelName(t *testing.T) {
 		t.Fatalf("expected sanitized model %q, got %q", DefaultGeminiModel, client.Model())
 	}
 }
+
+func TestTeacherPromptEnforcesSpanishInitAndStrictScopeGuard(t *testing.T) {
+	checks := []string{
+		"clear neutral Spanish",
+		`response_lang to "es"`,
+		"ONLY assist with English language learning",
+		"politely refuse in neutral Spanish",
+	}
+	for _, needle := range checks {
+		if !strings.Contains(teacherPrompt, needle) {
+			t.Fatalf("teacherPrompt missing required rule %q", needle)
+		}
+	}
+}
