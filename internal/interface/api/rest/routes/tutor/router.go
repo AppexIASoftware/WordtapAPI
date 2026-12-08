@@ -20,12 +20,18 @@ type Router struct {
 	welcome         *commands.WelcomeHandler
 	speech          *commands.SynthesizeSpeechHandler
 	improvements    *commands.SaveImprovementHandler
+	quota           *commands.QuotaGuard
 	audioScope      func(lang string) string
 	voiceAudioScope func(lang, voiceID string) string
 }
 
 func NewRouter(handler *commands.SendTurnHandler) *Router {
 	return &Router{handler: handler}
+}
+
+func (r *Router) WithQuotaGuard(quota *commands.QuotaGuard) *Router {
+	r.quota = quota
+	return r
 }
 
 func (r *Router) WithWelcomeHandler(welcome *commands.WelcomeHandler) *Router {
@@ -66,6 +72,9 @@ func (r *Router) RegisterRoutes(v1 *echo.Group, auth, studentOnly echo.Middlewar
 		group.POST("/improvements", r.saveImprovement)
 	}
 	group.GET("/voices", r.listVoices)
+	if r.quota != nil {
+		group.GET("/quota", r.getQuota)
+	}
 }
 
 func (r *Router) sendTurn(c *echo.Context) error {
@@ -105,6 +114,21 @@ func (r *Router) sendWelcome(c *echo.Context) error {
 	return writeTutorOutcome(c, reply, err)
 }
 
+func (r *Router) getQuota(c *echo.Context) error {
+	userID, err := requireUserID(c)
+	if err != nil {
+		return err
+	}
+	status, err := r.quota.InspectQuota(c.Request().Context(), userID)
+	if err != nil {
+		return response.Fail(c, http.StatusServiceUnavailable, "No se pudo consultar la cuota del tutor.")
+	}
+	return c.JSON(http.StatusOK, map[string]any{
+		"success": true,
+		"data":    status,
+	})
+}
+
 func (r *Router) listVoices(c *echo.Context) error {
 	voices := []commands.VoiceOption{}
 	if r.speech != nil {
@@ -112,11 +136,23 @@ func (r *Router) listVoices(c *echo.Context) error {
 			voices = catalog
 		}
 	}
+	speechEnabled := len(voices) > 0
+	customVoicesEnabled := true
+	if r.quota != nil {
+		userID, _ := c.Get("user_id").(string)
+		if res, err := r.quota.ResolveAccess(c.Request().Context(), userID); err == nil {
+			if res.Policy.TTSMode == "native_only" || !res.Tier.Enabled || res.Tier.DailySpeechLimit <= 0 {
+				speechEnabled = false
+			}
+			customVoicesEnabled = res.Tier.Enabled && res.Tier.CustomVoicesEnabled
+		}
+	}
 	return c.JSON(http.StatusOK, map[string]any{
 		"success": true,
 		"data": map[string]any{
-			"voices":         voices,
-			"speech_enabled": len(voices) > 0,
+			"voices":                voices,
+			"speech_enabled":        speechEnabled,
+			"custom_voices_enabled": customVoicesEnabled,
 		},
 	})
 }
@@ -192,8 +228,36 @@ func writeTutorOutcome(c *echo.Context, reply commands.Reply, err error) error {
 		return c.JSON(http.StatusOK, map[string]any{"success": true, "data": reply})
 	case errors.Is(err, commands.ErrInvalidTurn):
 		return response.Fail(c, http.StatusBadRequest, "Revisa el mensaje y vuelve a intentar.")
+	case errors.Is(err, commands.ErrTierDisabled):
+		return c.JSON(http.StatusForbidden, map[string]any{
+			"error": "Tu plan actual no incluye acceso al Tutor IA.",
+			"code":  "TUTOR_TIER_DISABLED",
+		})
+	case errors.Is(err, commands.ErrVoiceNotAllowed):
+		return c.JSON(http.StatusForbidden, map[string]any{
+			"error": "Tu plan actual no permite cambiar la voz del tutor.",
+			"code":  "TUTOR_FEATURE_LOCKED",
+		})
+	case errors.Is(err, commands.ErrTTSNativeOnly):
+		return c.JSON(http.StatusServiceUnavailable, map[string]any{
+			"error": "La síntesis de voz en la nube está desactivada por configuración.",
+			"code":  "TUTOR_TTS_NATIVE_ONLY",
+		})
+	case errors.Is(err, commands.ErrGlobalQuotaExhausted):
+		return c.JSON(http.StatusTooManyRequests, map[string]any{
+			"error": "El tutor alcanzó el límite diario global. Intenta más tarde.",
+			"code":  "TUTOR_GLOBAL_LIMIT_REACHED",
+		})
+	case errors.Is(err, commands.ErrTierQuotaExhausted):
+		return c.JSON(http.StatusTooManyRequests, map[string]any{
+			"error": "Alcanzaste el límite diario de tu plan en el Tutor IA.",
+			"code":  "TUTOR_TIER_LIMIT_REACHED",
+		})
 	case errors.Is(err, commands.ErrBudget):
-		return response.Fail(c, http.StatusTooManyRequests, "Se alcanzó el límite de práctica del tutor por hoy.")
+		return c.JSON(http.StatusTooManyRequests, map[string]any{
+			"error": "Se alcanzó el límite de práctica del tutor por hoy.",
+			"code":  "TUTOR_TIER_LIMIT_REACHED",
+		})
 	default:
 		return response.Fail(c, http.StatusServiceUnavailable, "El tutor no está disponible por ahora.")
 	}

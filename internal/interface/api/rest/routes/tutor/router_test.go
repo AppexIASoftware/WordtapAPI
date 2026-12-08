@@ -273,3 +273,42 @@ func TestSpeechCachesStreamsMP3AndEnforcesAuthAndBudget(t *testing.T) {
 		t.Fatalf("POST /tutor/improvements unexpected: status=%d body=%s", saveRec.Code, saveRec.Body.String())
 	}
 }
+
+func TestRouterQuotaEndpointAndOutcomeCodes(t *testing.T) {
+	e := echo.New()
+	auth := func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c *echo.Context) error {
+			c.Set("user_id", "learner-1")
+			return next(c)
+		}
+	}
+	studentOnly := func(next echo.HandlerFunc) echo.HandlerFunc { return next }
+	guard := commands.NewQuotaGuard(nil, nil)
+	handler := commands.NewSendTurnHandler(testProfile{}, &testProvider{}, nil).WithQuotaGuard(guard)
+	NewRouter(handler).WithQuotaGuard(guard).RegisterRoutes(e.Group("/api/v1"), auth, studentOnly)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/tutor/quota", nil)
+	rec := httptest.NewRecorder()
+	e.ServeHTTP(rec, req)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"tier":"free"`) || !strings.Contains(rec.Body.String(), `"quota_mode":"both"`) {
+		t.Fatalf("GET /tutor/quota unexpected: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	eErr := echo.New()
+	reqDummy := httptest.NewRequest(http.MethodPost, "/api/v1/tutor/turns", nil)
+	recTier := httptest.NewRecorder()
+	_ = writeTutorOutcome(eErr.NewContext(reqDummy, recTier), commands.Reply{}, commands.ErrTierQuotaExhausted)
+	if recTier.Code != 429 || !strings.Contains(recTier.Body.String(), `"TUTOR_TIER_LIMIT_REACHED"`) {
+		t.Fatalf("expected 429 TUTOR_TIER_LIMIT_REACHED, got %d %s", recTier.Code, recTier.Body.String())
+	}
+	recGlobal := httptest.NewRecorder()
+	_ = writeTutorOutcome(eErr.NewContext(reqDummy, recGlobal), commands.Reply{}, commands.ErrGlobalQuotaExhausted)
+	if recGlobal.Code != 429 || !strings.Contains(recGlobal.Body.String(), `"TUTOR_GLOBAL_LIMIT_REACHED"`) {
+		t.Fatalf("expected 429 TUTOR_GLOBAL_LIMIT_REACHED, got %d %s", recGlobal.Code, recGlobal.Body.String())
+	}
+	recVoice := httptest.NewRecorder()
+	_ = writeTutorOutcome(eErr.NewContext(reqDummy, recVoice), commands.Reply{}, commands.ErrVoiceNotAllowed)
+	if recVoice.Code != 403 || !strings.Contains(recVoice.Body.String(), `"TUTOR_FEATURE_LOCKED"`) {
+		t.Fatalf("expected 403 TUTOR_FEATURE_LOCKED, got %d %s", recVoice.Code, recVoice.Body.String())
+	}
+}

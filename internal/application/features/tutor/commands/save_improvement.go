@@ -33,10 +33,16 @@ type ImprovementStore interface {
 type SaveImprovementHandler struct {
 	profiles ProfileReader
 	store    ImprovementStore
+	quota    *QuotaGuard
 }
 
 func NewSaveImprovementHandler(profiles ProfileReader, store ImprovementStore) *SaveImprovementHandler {
 	return &SaveImprovementHandler{profiles: profiles, store: store}
+}
+
+func (h *SaveImprovementHandler) WithQuotaGuard(quota *QuotaGuard) *SaveImprovementHandler {
+	h.quota = quota
+	return h
 }
 
 func (h *SaveImprovementHandler) Handle(ctx context.Context, cmd SaveImprovementCommand) (*ImprovementResult, error) {
@@ -59,6 +65,11 @@ func (h *SaveImprovementHandler) Handle(ctx context.Context, cmd SaveImprovement
 	profile, err := h.profiles.FindByID(ctx, clean.UserID)
 	if err != nil || profile == nil {
 		return nil, ErrUnavailable
+	}
+	if h.quota != nil {
+		if err := h.quota.AuthorizeAndReserveImprovement(ctx, clean.UserID); err != nil {
+			return nil, err
+		}
 	}
 	cefr := "A1"
 	if rank, ok := entities.LevelRank(profile.LearningLevel); ok {

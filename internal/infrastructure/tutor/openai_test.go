@@ -33,16 +33,19 @@ func TestOpenAISendsBoundedStructuredRequestAndParsesReply(t *testing.T) {
 			t.Errorf("unexpected provider messages: %+v", body.Messages)
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{
-			"finish_reason": "stop", "message": map[string]string{"content": `{"message":"Tell me about your experience.","correction":"","response_lang":"en","session_memory":"Goal: interview prep"}`},
-		}}})
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"choices": []any{map[string]any{
+				"finish_reason": "stop", "message": map[string]string{"content": `{"message":"Tell me about your experience.","correction":"","response_lang":"en","session_memory":"Goal: interview prep"}`},
+			}},
+			"usage": map[string]any{"prompt_tokens": 110, "completion_tokens": 35, "total_tokens": 145},
+		})
 	}))
 	defer remote.Close()
 
 	client := NewOpenAI("fixture-key", "gpt-4.1-mini")
 	client.endpoint = remote.URL + "/v1/chat/completions"
 	reply, err := client.Reply(context.Background(), commands.Turn{Topic:"a job interview", Level:"beginner", Message:"Hello"})
-	if err != nil || reply.Message != "Tell me about your experience." || reply.Correction != "" || reply.ResponseLang != commands.LangEnglish || reply.SessionMemory != "Goal: interview prep" {
+	if err != nil || reply.Message != "Tell me about your experience." || reply.Correction != "" || reply.ResponseLang != commands.LangEnglish || reply.SessionMemory != "Goal: interview prep" || reply.Usage.TotalTokens != 145 {
 		t.Fatalf("reply=%+v, err=%v", reply, err)
 	}
 }

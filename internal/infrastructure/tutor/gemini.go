@@ -48,8 +48,12 @@ func (c *Gemini) Reply(ctx context.Context, turn commands.Turn) (commands.Reply,
 	if err != nil {
 		return commands.Reply{}, err
 	}
+	outTokens := turn.MaxOutputTokens
+	if outTokens <= 0 {
+		outTokens = maxOutputTokens
+	}
 	generationConfig := map[string]any{
-		"maxOutputTokens":  maxOutputTokens,
+		"maxOutputTokens":  outTokens,
 		"responseMimeType": "application/json",
 		"responseSchema": map[string]any{
 			"type":     "OBJECT",
@@ -106,6 +110,11 @@ func readGeminiReply(body io.Reader) (commands.Reply, error) {
 				} `json:"parts"`
 			} `json:"content"`
 		} `json:"candidates"`
+		UsageMetadata struct {
+			PromptTokenCount     int `json:"promptTokenCount"`
+			CandidatesTokenCount int `json:"candidatesTokenCount"`
+			TotalTokenCount      int `json:"totalTokenCount"`
+		} `json:"usageMetadata"`
 	}
 	data, err := io.ReadAll(io.LimitReader(body, maxReplyBytes+1))
 	if err != nil || len(data) > maxReplyBytes || json.Unmarshal(data, &envelope) != nil ||
@@ -114,7 +123,16 @@ func readGeminiReply(body io.Reader) (commands.Reply, error) {
 	}
 	for _, part := range envelope.Candidates[0].Content.Parts {
 		if !part.Thought && strings.TrimSpace(part.Text) != "" {
-			return parseReplyJSON(part.Text)
+			reply, parseErr := parseReplyJSON(part.Text)
+			if parseErr != nil {
+				return commands.Reply{}, parseErr
+			}
+			reply.Usage = commands.TokenUsage{
+				PromptTokens:     envelope.UsageMetadata.PromptTokenCount,
+				CompletionTokens: envelope.UsageMetadata.CandidatesTokenCount,
+				TotalTokens:      envelope.UsageMetadata.TotalTokenCount,
+			}
+			return reply, nil
 		}
 	}
 	return commands.Reply{}, errors.New("empty Gemini response")

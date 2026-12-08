@@ -40,8 +40,12 @@ func (c *OpenAI) Reply(ctx context.Context, turn commands.Turn) (commands.Reply,
 	if err != nil {
 		return commands.Reply{}, err
 	}
+	outTokens := turn.MaxOutputTokens
+	if outTokens <= 0 {
+		outTokens = maxOutputTokens
+	}
 	requestBody, err := json.Marshal(map[string]any{
-		"model": c.model, "store": false, "max_completion_tokens": maxOutputTokens,
+		"model": c.model, "store": false, "max_completion_tokens": outTokens,
 		"messages": []map[string]string{
 			{"role": "system", "content": teacherPrompt},
 			{"role": "user", "content": string(input)},
@@ -91,11 +95,25 @@ func readReply(body io.Reader) (commands.Reply, error) {
 				Content string `json:"content"`
 			} `json:"message"`
 		} `json:"choices"`
+		Usage struct {
+			PromptTokens     int `json:"prompt_tokens"`
+			CompletionTokens int `json:"completion_tokens"`
+			TotalTokens      int `json:"total_tokens"`
+		} `json:"usage"`
 	}
 	data, err := io.ReadAll(io.LimitReader(body, maxReplyBytes+1))
 	if err != nil || len(data) > maxReplyBytes || json.Unmarshal(data, &envelope) != nil ||
 		len(envelope.Choices) != 1 || envelope.Choices[0].FinishReason != "stop" {
 		return commands.Reply{}, errors.New("invalid OpenAI response")
 	}
-	return parseReplyJSON(envelope.Choices[0].Message.Content)
+	reply, parseErr := parseReplyJSON(envelope.Choices[0].Message.Content)
+	if parseErr != nil {
+		return commands.Reply{}, parseErr
+	}
+	reply.Usage = commands.TokenUsage{
+		PromptTokens:     envelope.Usage.PromptTokens,
+		CompletionTokens: envelope.Usage.CompletionTokens,
+		TotalTokens:      envelope.Usage.TotalTokens,
+	}
+	return reply, nil
 }

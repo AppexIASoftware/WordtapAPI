@@ -50,10 +50,16 @@ type SynthesizeSpeechHandler struct {
 	synth  SpeechSynthesizer
 	cache  SpeechCache
 	budget *DailyBudget
+	quota  *QuotaGuard
 }
 
 func NewSynthesizeSpeechHandler(synth SpeechSynthesizer, cache SpeechCache, budget *DailyBudget) *SynthesizeSpeechHandler {
 	return &SynthesizeSpeechHandler{synth: synth, cache: cache, budget: budget}
+}
+
+func (h *SynthesizeSpeechHandler) WithQuotaGuard(quota *QuotaGuard) *SynthesizeSpeechHandler {
+	h.quota = quota
+	return h
 }
 
 func (h *SynthesizeSpeechHandler) Voices() []VoiceOption {
@@ -81,12 +87,22 @@ func (h *SynthesizeSpeechHandler) Handle(ctx context.Context, cmd SynthesizeSpee
 		}
 	}
 
+	var resolved ResolvedTutorAccess
+	hasQuota := h.quota != nil
+	if hasQuota {
+		var authErr error
+		resolved, authErr = h.quota.AuthorizeSpeechRequest(ctx, cmd.UserID, req.VoiceID)
+		if authErr != nil {
+			return SpeechAudio{}, authErr
+		}
+	}
+
 	if h.cache != nil {
 		if data, ct, ok := h.cache.Get(req); ok {
 			return SpeechAudio{Data: data, ContentType: ct, Cached: true}, nil
 		}
 		data, ct, cached, err := h.cache.Do(ctx, req, func(callCtx context.Context, r SpeechRequest) ([]byte, string, error) {
-			return h.loadSpeech(callCtx, cmd.UserID, r)
+			return h.loadSpeech(callCtx, cmd.UserID, r, resolved, hasQuota)
 		})
 		if err != nil {
 			return SpeechAudio{}, err
@@ -94,15 +110,19 @@ func (h *SynthesizeSpeechHandler) Handle(ctx context.Context, cmd SynthesizeSpee
 		return SpeechAudio{Data: data, ContentType: ct, Cached: cached}, nil
 	}
 
-	data, ct, err := h.loadSpeech(ctx, cmd.UserID, req)
+	data, ct, err := h.loadSpeech(ctx, cmd.UserID, req, resolved, hasQuota)
 	if err != nil {
 		return SpeechAudio{}, err
 	}
 	return SpeechAudio{Data: data, ContentType: ct, Cached: false}, nil
 }
 
-func (h *SynthesizeSpeechHandler) loadSpeech(ctx context.Context, userID string, req SpeechRequest) ([]byte, string, error) {
-	if h.budget != nil && !h.budget.allow(userID) {
+func (h *SynthesizeSpeechHandler) loadSpeech(ctx context.Context, userID string, req SpeechRequest, resolved ResolvedTutorAccess, hasQuota bool) ([]byte, string, error) {
+	if hasQuota {
+		if err := h.quota.ReserveSpeechMiss(ctx, resolved, userID); err != nil {
+			return nil, "", err
+		}
+	} else if h.budget != nil && !h.budget.allow(userID) {
 		return nil, "", ErrBudget
 	}
 	out, err := h.synth.Synthesize(ctx, req)

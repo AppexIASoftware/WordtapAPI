@@ -60,6 +60,11 @@ func TestGeminiSendsBoundedStructuredRequestAndParsesReply(t *testing.T) {
 					}},
 				},
 			}},
+			"usageMetadata": map[string]any{
+				"promptTokenCount":     120,
+				"candidatesTokenCount": 45,
+				"totalTokenCount":      165,
+			},
 		})
 	}))
 	defer remote.Close()
@@ -72,7 +77,7 @@ func TestGeminiSendsBoundedStructuredRequestAndParsesReply(t *testing.T) {
 		Message: "Hello",
 		Learner: &commands.LearnerContext{FirstName: "Ana", LessonsDone: 3},
 	})
-	if err != nil || reply.Message != "Tell me about your last job." || reply.Correction != "Usa past simple para trabajos previos." || reply.ResponseLang != commands.LangSpanish || reply.SessionMemory != "Goal: interview practice." {
+	if err != nil || reply.Message != "Tell me about your last job." || reply.Correction != "Usa past simple para trabajos previos." || reply.ResponseLang != commands.LangSpanish || reply.SessionMemory != "Goal: interview practice." || reply.Usage.TotalTokens != 165 {
 		t.Fatalf("reply=%+v, err=%v", reply, err)
 	}
 }

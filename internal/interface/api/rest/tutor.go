@@ -1,8 +1,10 @@
 package rest
 
 import (
+	"context"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/labstack/echo/v5"
 
@@ -19,9 +21,30 @@ const (
 	defaultAudioCacheDir  = "storage/tutor_audio_cache"
 )
 
-func registerTutor(v1 *echo.Group, profiles commands.ProfileReader, improvements commands.ImprovementStore, auth, studentOnly echo.MiddlewareFunc) {
+func registerTutor(
+	v1 *echo.Group,
+	profiles commands.ProfileReader,
+	improvements commands.ImprovementStore,
+	settings commands.PolicySettingReader,
+	quotaStore commands.QuotaStore,
+	auth, studentOnly echo.MiddlewareFunc,
+) {
 	provider := resolveTutorProvider(os.Getenv)
 	budget := commands.NewDailyBudget(tutorTurnsPerStudent, tutorTurnsPerProcess)
+	var quotaGuard *commands.QuotaGuard
+	if settings != nil || quotaStore != nil {
+		quotaGuard = commands.NewQuotaGuard(settings, quotaStore)
+	}
+	if pruner, ok := quotaStore.(interface {
+		PruneUsageBefore(context.Context, string) (int64, error)
+	}); ok && pruner != nil {
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			cutoff := time.Now().UTC().AddDate(0, 0, -90).Format("2006-01-02")
+			_, _ = pruner.PruneUsageBefore(ctx, cutoff)
+		}()
+	}
 
 	synth, cacheDir := resolveTutorSpeech(os.Getenv)
 	var speechCache commands.SpeechCache
@@ -35,18 +58,19 @@ func registerTutor(v1 *echo.Group, profiles commands.ProfileReader, improvements
 	}
 	speechBudget := commands.NewDailyBudget(tutorSpeechPerStudent, tutorSpeechPerProcess)
 
-	sendTurn := commands.NewSendTurnHandler(profiles, provider, budget).WithStarterCache()
+	sendTurn := commands.NewSendTurnHandler(profiles, provider, budget).WithStarterCache().WithQuotaGuard(quotaGuard)
 	if learnerReader, ok := profiles.(commands.LearnerContextReader); ok {
 		sendTurn.WithLearnerContext(learnerReader)
 	}
 
 	router := tutorRoute.NewRouter(sendTurn).
-		WithWelcomeHandler(commands.NewWelcomeHandler(profiles, provider, budget)).
-		WithSpeechHandler(commands.NewSynthesizeSpeechHandler(synth, speechCache, speechBudget)).
+		WithQuotaGuard(quotaGuard).
+		WithWelcomeHandler(commands.NewWelcomeHandler(profiles, provider, budget).WithQuotaGuard(quotaGuard)).
+		WithSpeechHandler(commands.NewSynthesizeSpeechHandler(synth, speechCache, speechBudget).WithQuotaGuard(quotaGuard)).
 		WithAudioScope(audioScope).
 		WithVoiceAudioScope(voiceAudioScope)
 	if improvements != nil {
-		router.WithImprovementHandler(commands.NewSaveImprovementHandler(profiles, improvements))
+		router.WithImprovementHandler(commands.NewSaveImprovementHandler(profiles, improvements).WithQuotaGuard(quotaGuard))
 	}
 	router.RegisterRoutes(v1, auth, studentOnly)
 }

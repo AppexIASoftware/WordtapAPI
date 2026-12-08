@@ -45,6 +45,15 @@ func normalizeCacheText(raw string) string {
 	return strings.ToLower(strings.Join(strings.Fields(raw), " "))
 }
 
+func (c *replyCache) setTTL(ttl time.Duration) {
+	if ttl <= 0 {
+		return
+	}
+	c.mu.Lock()
+	c.ttl = ttl
+	c.mu.Unlock()
+}
+
 func (c *replyCache) get(key string) (Reply, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
