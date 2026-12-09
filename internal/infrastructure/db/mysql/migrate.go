@@ -64,6 +64,8 @@ func AutoMigrate(db *gorm.DB) error {
 		&entities.Subscription{},
 		&entities.PaymentEvent{},
 		&entities.TutorDailyUsage{},
+		&entities.LegalDocument{},
+		&entities.LegalAcceptance{},
 
 		// Administración y Moderación
 		&entities.AuditLog{},
