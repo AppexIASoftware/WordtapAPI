@@ -162,7 +162,7 @@ func TestQuotaGuardTurnsAndTierResolution(t *testing.T) {
 
 	// Classroom student gets classroom tier & higher limits.
 	status, err := guard.InspectQuota(context.Background(), "cls-student")
-	if err != nil || status.Tier != entities.TutorTierClassroom || status.TurnsLimit != 10 || !status.VoiceLiveEnabled {
+	if err != nil || status.Tier != entities.TutorTierClassroom || status.TurnsRemaining != 10 || !status.VoiceLiveEnabled {
 		t.Fatalf("unexpected classroom quota status: %+v err=%v", status, err)
 	}
 

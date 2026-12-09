@@ -29,8 +29,6 @@ const (
 type TutorQuotaStatus struct {
 	Tier                string `json:"tier"`
 	Enabled             bool   `json:"enabled"`
-	TurnsUsed           int    `json:"turns_used"`
-	TurnsLimit          int    `json:"turns_limit"`
 	TurnsRemaining      int    `json:"turns_remaining"`
 	CloudVoiceEnabled   bool   `json:"cloud_voice_enabled"`
 	VoiceLiveEnabled    bool   `json:"voice_live_enabled"`
@@ -183,8 +181,6 @@ func (g *QuotaGuard) InspectQuota(ctx context.Context, userID string) (*TutorQuo
 	return &TutorQuotaStatus{
 		Tier:                res.TierKey,
 		Enabled:             res.Tier.Enabled,
-		TurnsUsed:           turnsUsed,
-		TurnsLimit:          res.Tier.DailyTurnsLimit,
 		TurnsRemaining:      remainingInt(res.Tier.DailyTurnsLimit, turnsUsed),
 		CloudVoiceEnabled:   res.Tier.Enabled && res.Tier.CloudVoiceEnabled && res.Policy.TTSMode != entities.TutorTTSModeNativeOnly,
 		VoiceLiveEnabled:    res.Tier.Enabled && res.Tier.VoiceLiveEnabled,
