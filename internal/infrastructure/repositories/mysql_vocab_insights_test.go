@@ -9,6 +9,22 @@ import (
 	domainRepo "github.com/AppexIASoftware/WordtapAPI/internal/domain/repositories"
 )
 
+func TestDedupeReviewInsightItemsKeepsFirstPerItem(t *testing.T) {
+	items := []domainRepo.ReviewInsightItem{
+		{ItemID: "cb-1", ItemKind: "content_bank", Term: "be"},
+		{ItemID: "cb-2", ItemKind: "content_bank", Term: "say"},
+		{ItemID: "cb-1", ItemKind: "content_bank", Term: "be duplicado"},
+		{ItemID: "cb-1", ItemKind: "vocabulary", Term: "be vocab"},
+	}
+	got := dedupeReviewInsightItems(items)
+	if len(got) != 3 {
+		t.Fatalf("expected 3 unique items, got %d: %+v", len(got), got)
+	}
+	if got[0].Term != "be" || got[2].Term != "be vocab" {
+		t.Fatalf("expected first occurrence per kind:id kept, got %+v", got)
+	}
+}
+
 func TestClassifyMasteryState(t *testing.T) {
 	if got := classifyMasteryState(true, 1.5, 3, 7, 4); got != "mastered" {
 		t.Fatalf("expected mastered when rep>=3 and interval>=7, got %s", got)

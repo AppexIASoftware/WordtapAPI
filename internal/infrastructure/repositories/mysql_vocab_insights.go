@@ -168,7 +168,24 @@ func (r *MySQLUserVocabularyRepository) GetReviewInsights(
 			LessonTitle:      meta.LessonTitle,
 		})
 	}
+	out.Items = dedupeReviewInsightItems(out.Items)
 	return out, nil
+}
+
+// dedupeReviewInsightItems keeps the first row per item (rows arrive ordered by
+// priority) because legacy duplicate SM-2 rows per user+item can exist in the DB.
+func dedupeReviewInsightItems(items []domainRepo.ReviewInsightItem) []domainRepo.ReviewInsightItem {
+	seen := make(map[string]struct{}, len(items))
+	out := make([]domainRepo.ReviewInsightItem, 0, len(items))
+	for _, item := range items {
+		key := item.ItemKind + ":" + item.ItemID
+		if _, dup := seen[key]; dup {
+			continue
+		}
+		seen[key] = struct{}{}
+		out = append(out, item)
+	}
+	return out
 }
 
 func resolveInsightsCourseScope(
