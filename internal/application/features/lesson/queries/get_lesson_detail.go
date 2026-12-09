@@ -30,6 +30,20 @@ type LessonItemDTO struct {
 	NoteType           string `json:"noteType"`
 }
 
+// lessonCardPayload mirrors the inline card JSON stored in LessonItem.ContentText by Studio.
+type lessonCardPayload struct {
+	EN          string `json:"en"`
+	ES          string `json:"es"`
+	Title       string `json:"title"`
+	Term        string `json:"term"`
+	Translation string `json:"translation"`
+	IPA         string `json:"ipa"`
+	Example     string `json:"example"`
+	Note        string `json:"note"`
+	NoteType    string `json:"noteType"`
+	BadgeType   string `json:"badgeType"`
+}
+
 // LessonDetailDTO is the structured response consumed by the mobile application.
 type LessonDetailDTO struct {
 	ID           string          `json:"id"`
@@ -96,55 +110,102 @@ func (h *GetLessonDetailHandler) Handle(ctx context.Context, query GetLessonDeta
 		dto.CategoryName = lesson.Category.Name
 	}
 
-	for idx, item := range lesson.Items {
+	seenCards := make(map[string]int)
+	for _, item := range lesson.Items {
 		itemDTO := LessonItemDTO{
-			ID:         item.ID,
-			BadgeType:  "number",
-			BadgeValue: fmt.Sprintf("%d", idx+1),
-			NoteType:   "bulb",
+			ID:        item.ID,
+			BadgeType: "number",
+			NoteType:  "bulb",
 		}
 
-		if item.ContentText != nil {
-			var cardPayload struct {
-				EN        string `json:"en"`
-				ES        string `json:"es"`
-				Title     string `json:"title"`
-				IPA       string `json:"ipa"`
-				Example   string `json:"example"`
-				Note      string `json:"note"`
-				NoteType  string `json:"noteType"`
-				BadgeType string `json:"badgeType"`
-			}
-			if err := json.Unmarshal([]byte(*item.ContentText), &cardPayload); err == nil && (cardPayload.EN != "" || cardPayload.ES != "" || cardPayload.Title != "") {
-				if cardPayload.EN != "" {
-					itemDTO.Title = cardPayload.EN
-				} else if cardPayload.Title != "" {
-					itemDTO.Title = cardPayload.Title
-				}
-				if cardPayload.ES != "" {
-					itemDTO.Translation = cardPayload.ES
-				}
-				if cardPayload.Example != "" {
-					itemDTO.ExampleOrPronounce = cardPayload.Example
-				} else if cardPayload.IPA != "" {
-					itemDTO.ExampleOrPronounce = cardPayload.IPA
-				}
-				if cardPayload.Note != "" {
-					itemDTO.Note = cardPayload.Note
-				}
-				if cardPayload.NoteType != "" {
-					itemDTO.NoteType = cardPayload.NoteType
-				}
-				if cardPayload.BadgeType != "" {
-					itemDTO.BadgeType = cardPayload.BadgeType
-				}
+		var payload lessonCardPayload
+		inlineNote := ""
+		if item.ContentText != nil && strings.TrimSpace(*item.ContentText) != "" {
+			if err := json.Unmarshal([]byte(*item.ContentText), &payload); err == nil {
+				inlineNote = strings.TrimSpace(payload.Note)
 			} else {
-				itemDTO.Note = *item.ContentText
+				// Plain-text content is a pedagogical note next to the vault word.
+				inlineNote = strings.TrimSpace(*item.ContentText)
 			}
 		}
 
+		// Vault-referenced words resolve from the content bank first (same
+		// precedence as game content), so teacher courses built from the
+		// vault never render blank study cards in the app.
+		if vault := item.ContentBankItem; vault != nil {
+			if title := strings.TrimSpace(vault.TargetText); title != "" {
+				itemDTO.Title = title
+			}
+			if translation := strings.TrimSpace(vault.PromptText); translation != "" {
+				itemDTO.Translation = translation
+			}
+			if vault.IPA != nil {
+				itemDTO.ExampleOrPronounce = strings.TrimSpace(*vault.IPA)
+			}
+			if inlineNote == "" && vault.Explanation != nil {
+				inlineNote = strings.TrimSpace(*vault.Explanation)
+			}
+		}
+
+		if itemDTO.Title == "" {
+			itemDTO.Title = firstNonBlank(payload.EN, payload.Term, payload.Title)
+		}
+		if itemDTO.Translation == "" {
+			itemDTO.Translation = firstNonBlank(payload.ES, payload.Translation)
+		}
+		if example := firstNonBlank(payload.Example, payload.IPA); example != "" {
+			itemDTO.ExampleOrPronounce = example
+		}
+		itemDTO.Note = inlineNote
+		if v := firstNonBlank(payload.NoteType); v != "" {
+			itemDTO.NoteType = v
+		}
+		if v := firstNonBlank(payload.BadgeType); v != "" {
+			itemDTO.BadgeType = v
+		}
+
+		if itemDTO.Title == "" && itemDTO.Translation == "" &&
+			itemDTO.ExampleOrPronounce == "" && itemDTO.Note == "" {
+			continue
+		}
+
+		// The same word may exist twice in a lesson (once as a vault-linked
+		// item with a note, once as an inline card with an example). Merge
+		// duplicates into the first card instead of repeating the word.
+		if itemDTO.Title != "" {
+			key := strings.ToLower(itemDTO.Title) + "|" + strings.ToLower(itemDTO.Translation)
+			if idx, dup := seenCards[key]; dup {
+				existing := &dto.Items[idx]
+				if existing.Note == "" {
+					existing.Note = itemDTO.Note
+				}
+				if isSentenceExample(itemDTO.ExampleOrPronounce) && !isSentenceExample(existing.ExampleOrPronounce) {
+					existing.ExampleOrPronounce = itemDTO.ExampleOrPronounce
+				}
+				continue
+			}
+			seenCards[key] = len(dto.Items)
+		}
+
+		itemDTO.BadgeValue = fmt.Sprintf("%d", len(dto.Items)+1)
 		dto.Items = append(dto.Items, itemDTO)
 	}
 
 	return dto, nil
+}
+
+// isSentenceExample distinguishes example sentences from IPA pronunciations
+// ("/biː/"), which are less useful when merging duplicate cards.
+func isSentenceExample(value string) bool {
+	trimmed := strings.TrimSpace(value)
+	return trimmed != "" && !strings.HasPrefix(trimmed, "/")
+}
+
+func firstNonBlank(values ...string) string {
+	for _, value := range values {
+		if trimmed := strings.TrimSpace(value); trimmed != "" {
+			return trimmed
+		}
+	}
+	return ""
 }

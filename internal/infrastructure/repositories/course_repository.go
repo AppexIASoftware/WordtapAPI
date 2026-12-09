@@ -37,6 +37,7 @@ func (r *MySQLCourseRepository) FindByAuthor(ctx context.Context, authorID strin
 		Preload("Lessons.Items", func(db *gorm.DB) *gorm.DB {
 			return db.Order("lesson_items.sort_order ASC")
 		}).
+		Preload("Lessons.Items.ContentBankItem").
 		Order("created_at DESC").
 		Find(&courses).Error
 	if err != nil {
@@ -103,6 +104,7 @@ func (r *MySQLCourseRepository) FindAll(ctx context.Context) ([]entities.Course,
 		Preload("Lessons.Items", func(db *gorm.DB) *gorm.DB {
 			return db.Order("lesson_items.sort_order ASC")
 		}).
+		Preload("Lessons.Items.ContentBankItem").
 		Order("created_at DESC").
 		Find(&courses).Error
 	if err != nil {
