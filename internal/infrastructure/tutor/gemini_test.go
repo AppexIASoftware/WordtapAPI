@@ -114,6 +114,7 @@ func TestTeacherPromptEnforcesSpanishInitAndStrictScopeGuard(t *testing.T) {
 		`response_lang to "es"`,
 		"ONLY assist with English language learning",
 		"politely refuse in neutral Spanish",
+		"Never emit meta commentary about truncated",
 	}
 	for _, needle := range checks {
 		if !strings.Contains(teacherPrompt, needle) {
