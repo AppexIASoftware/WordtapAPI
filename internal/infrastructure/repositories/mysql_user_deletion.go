@@ -26,6 +26,11 @@ func (r *MySQLUserRepository) DeleteMyAccountData(ctx context.Context, userID st
 			return err
 		}
 
+		// Preserve only keyed identity hashes so a recreated account cannot claim another free trial.
+		if err := recordTrialGuardTx(tx, userID); err != nil {
+			return err
+		}
+
 
 		deleteModels := []any{
 			&entities.UserAuthAccount{},

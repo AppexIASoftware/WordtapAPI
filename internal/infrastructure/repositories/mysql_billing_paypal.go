@@ -75,14 +75,21 @@ type AdminBillingPaymentsSummary struct {
 }
 
 func (r *MySQLBillingRepository) HasUsedTrial(ctx context.Context, userID string) (bool, error) {
-	if strings.TrimSpace(userID) == "" {
+	userID = strings.TrimSpace(userID)
+	if userID == "" {
 		return false, nil
 	}
 	var count int64
-	err := r.db.WithContext(ctx).Model(&entities.Subscription{}).
-		Where("user_id = ?", strings.TrimSpace(userID)).
-		Count(&count).Error
-	return count > 0, err
+	if err := r.db.WithContext(ctx).Model(&entities.Subscription{}).
+		Where("user_id = ?", userID).
+		Count(&count).Error; err != nil {
+		return false, err
+	}
+	if count > 0 {
+		return true, nil
+	}
+	// Also block trial reuse after account deletion + re-registration with the same identity.
+	return r.hasTrialGuardByIdentity(ctx, userID)
 }
 
 func (r *MySQLBillingRepository) AttachOrderCheckoutID(ctx context.Context, orderID, checkoutID string) error {
@@ -345,12 +352,12 @@ func (r *MySQLBillingRepository) ListAdminBillingPayments(ctx context.Context, i
 	}
 
 	var totals struct {
-		UsdCents           int64 `gorm:"column:usd_cents"`
-		PenCents           int64 `gorm:"column:pen_cents"`
-		TeacherPenCents    int64 `gorm:"column:teacher_pen_cents"`
-		PendingTeacherPen  int64 `gorm:"column:pending_teacher_pen"`
-		SettledTeacherPen  int64 `gorm:"column:settled_teacher_pen"`
-		PlatformPenCents   int64 `gorm:"column:platform_pen_cents"`
+		UsdCents          int64 `gorm:"column:usd_cents"`
+		PenCents          int64 `gorm:"column:pen_cents"`
+		TeacherPenCents   int64 `gorm:"column:teacher_pen_cents"`
+		PendingTeacherPen int64 `gorm:"column:pending_teacher_pen"`
+		SettledTeacherPen int64 `gorm:"column:settled_teacher_pen"`
+		PlatformPenCents  int64 `gorm:"column:platform_pen_cents"`
 	}
 	if err := baseOrders.Session(&gorm.Session{}).
 		Select(`COALESCE(SUM(CASE WHEN UPPER(o.currency) = 'USD' AND COALESCE(s.status, '') <> 'trialing' THEN o.amount_cents ELSE 0 END), 0) AS usd_cents,
@@ -432,12 +439,18 @@ func upsertPayPalSubscriptionTx(tx *gorm.DB, userID, productID, providerSubID, s
 			nextStatus = "trialing"
 			nextPeriodEnd = *sub.CurrentPeriodEnd
 		}
-		return tx.Model(&sub).Updates(map[string]any{
+		if err := tx.Model(&sub).Updates(map[string]any{
 			"status":               nextStatus,
 			"current_period_start": &now,
 			"current_period_end":   &nextPeriodEnd,
 			"updated_at":           now,
-		}).Error
+		}).Error; err != nil {
+			return err
+		}
+		if nextStatus == "trialing" {
+			return recordTrialGuardTx(tx, userID)
+		}
+		return nil
 	}
 	if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return err
@@ -453,5 +466,11 @@ func upsertPayPalSubscriptionTx(tx *gorm.DB, userID, productID, providerSubID, s
 		CreatedAt:              now,
 		UpdatedAt:              now,
 	}
-	return tx.Create(&sub).Error
+	if err := tx.Create(&sub).Error; err != nil {
+		return err
+	}
+	if status == "trialing" {
+		return recordTrialGuardTx(tx, userID)
+	}
+	return nil
 }
