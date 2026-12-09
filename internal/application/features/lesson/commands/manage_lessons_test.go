@@ -81,6 +81,37 @@ func TestSaveLessonItemHandler_PrivateVaultGuard(t *testing.T) {
 		}
 	})
 
+	t.Run("rejects duplicate vault item already in the lesson", func(t *testing.T) {
+		dupID := "vault-own"
+		existing := entities.LessonItem{ID: "existing-item", ContentBankItemID: &dupID}
+		fixture.Lessons.Lessons["lesson-teacher"].Items = []entities.LessonItem{existing}
+		defer func() { fixture.Lessons.Lessons["lesson-teacher"].Items = nil }()
+
+		_, err := h.Handle(context.Background(), lessonCmd.SaveLessonItemCommand{
+			LessonID:          "lesson-teacher",
+			ContentBankItemID: &dupID,
+			ItemType:          entities.LessonContentTypeWord,
+			RequesterID:       "teacher-1",
+			RequesterRole:     entities.RoleInstructor,
+		})
+		if err == nil {
+			t.Fatal("expected error linking a vault item already present in the lesson")
+		}
+
+		// Updating the existing item itself stays allowed.
+		_, err = h.Handle(context.Background(), lessonCmd.SaveLessonItemCommand{
+			ItemID:            "existing-item",
+			LessonID:          "lesson-teacher",
+			ContentBankItemID: &dupID,
+			ItemType:          entities.LessonContentTypeWord,
+			RequesterID:       "teacher-1",
+			RequesterRole:     entities.RoleInstructor,
+		})
+		if err != nil {
+			t.Fatalf("expected update of the same item to pass, got %v", err)
+		}
+	})
+
 	t.Run("allows linking own private vault item", func(t *testing.T) {
 		ownID := "vault-own"
 		item, err := h.Handle(context.Background(), lessonCmd.SaveLessonItemCommand{

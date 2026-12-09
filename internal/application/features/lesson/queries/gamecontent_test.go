@@ -146,15 +146,34 @@ func TestGameContentItemCountBoundaries(t *testing.T) {
 	}
 }
 
+func TestGameContentDeduplicatesRepeatedWords(t *testing.T) {
+	inlineBe := `{"en":"be","es":"ser / estar"}`
+	lesson := &entities.Lesson{Items: []entities.LessonItem{
+		{ID: "vault-be", SortOrder: 1, ContentBankItem: &entities.ContentBankItem{ID: "cb-be", TargetText: "be", PromptText: "ser / estar"}},
+		{ID: "inline-be", SortOrder: 2, ContentText: &inlineBe},
+		{ID: "inline-have", SortOrder: 3, ContentText: func() *string { s := `{"en":"have","es":"tener"}`; return &s }()},
+	}}
+	got := gamecontent.Resolve(lesson, &entities.TeacherGame{})
+	if len(got) != 2 {
+		t.Fatalf("expected 2 unique words, got %+v", got)
+	}
+	if got[0].ID != "cb-be" || got[0].ItemKind != "content_bank" {
+		t.Fatalf("expected first (vault) occurrence kept, got %+v", got[0])
+	}
+	if got[1].Term != "have" {
+		t.Fatalf("expected have second, got %+v", got[1])
+	}
+}
+
 func TestGameContentReferencePrecedence(t *testing.T) {
 	inline := `{"en":"inline","es":"linea"}`
 	vault := &entities.ContentBankItem{ID: "b", TargetText: " vault ", PromptText: " vault-es "}
 	custom := `[{"term":"fallback","translation":"respaldo"}]`
 	game := &entities.TeacherGame{CustomWordsJSON: &custom}
 	cases := []struct {
-		name                             string
-		item                             entities.LessonItem
-		id, kind, term, translation      string
+		name                        string
+		item                        entities.LessonItem
+		id, kind, term, translation string
 	}{
 		{"vault before inline", entities.LessonItem{ContentBankItem: vault, ContentText: &inline}, "b", "content_bank", "vault", "vault-es"},
 		{"inline", entities.LessonItem{ContentText: &inline}, "item", "", "inline", "linea"},

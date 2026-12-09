@@ -32,6 +32,7 @@ func Resolve(lesson *entities.Lesson, game *entities.TeacherGame) []Word {
 			}
 			return items[i].ID < items[j].ID
 		})
+		seenWords := make(map[string]struct{})
 		for _, item := range items {
 			var term, translation, id, itemKind string
 			if item.ContentBankItem != nil {
@@ -66,6 +67,13 @@ func Resolve(lesson *entities.Lesson, game *entities.TeacherGame) []Word {
 				id = item.ID
 			}
 			if term != "" && translation != "" {
+				// A word can exist twice in a lesson (vault-linked + inline);
+				// keep only the first occurrence so games never repeat pairs.
+				key := strings.ToLower(term) + "|" + strings.ToLower(translation)
+				if _, dup := seenWords[key]; dup {
+					continue
+				}
+				seenWords[key] = struct{}{}
 				words = append(words, Word{ID: id, ItemKind: itemKind, Term: term, Translation: translation, English: term, Spanish: translation})
 			}
 		}

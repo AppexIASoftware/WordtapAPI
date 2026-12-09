@@ -284,6 +284,18 @@ func (h *SaveLessonItemHandler) Handle(ctx context.Context, cmd SaveLessonItemCo
 		}
 	}
 
+	if cmd.ContentBankItemID != nil && strings.TrimSpace(*cmd.ContentBankItemID) != "" {
+		bankID := strings.TrimSpace(*cmd.ContentBankItemID)
+		for _, existing := range lesson.Items {
+			if existing.ID == cmd.ItemID {
+				continue
+			}
+			if existing.ContentBankItemID != nil && strings.TrimSpace(*existing.ContentBankItemID) == bankID {
+				return nil, apperrors.New("Esta palabra ya está en la lección.")
+			}
+		}
+	}
+
 	itemID := cmd.ItemID
 	if itemID == "" {
 		itemID = uuid.NewString()
