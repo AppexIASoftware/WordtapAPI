@@ -22,6 +22,8 @@ import (
 	dashQuery "github.com/AppexIASoftware/WordtapAPI/internal/application/features/dashboard/queries"
 	gameCmd "github.com/AppexIASoftware/WordtapAPI/internal/application/features/gamification/commands"
 	gameQuery "github.com/AppexIASoftware/WordtapAPI/internal/application/features/gamification/queries"
+	legalCmd "github.com/AppexIASoftware/WordtapAPI/internal/application/features/legal/commands"
+	legalQuery "github.com/AppexIASoftware/WordtapAPI/internal/application/features/legal/queries"
 	lessonCmd "github.com/AppexIASoftware/WordtapAPI/internal/application/features/lesson/commands"
 	lessonQuery "github.com/AppexIASoftware/WordtapAPI/internal/application/features/lesson/queries"
 	"github.com/AppexIASoftware/WordtapAPI/internal/application/features/notificationdispatch"
@@ -52,6 +54,7 @@ import (
 	"github.com/AppexIASoftware/WordtapAPI/internal/interface/api/rest/routes/docs"
 	"github.com/AppexIASoftware/WordtapAPI/internal/interface/api/rest/routes/gamification"
 	"github.com/AppexIASoftware/WordtapAPI/internal/interface/api/rest/routes/health"
+	legalRoute "github.com/AppexIASoftware/WordtapAPI/internal/interface/api/rest/routes/legal"
 	"github.com/AppexIASoftware/WordtapAPI/internal/interface/api/rest/routes/lesson"
 	notificationRoute "github.com/AppexIASoftware/WordtapAPI/internal/interface/api/rest/routes/notification"
 	"github.com/AppexIASoftware/WordtapAPI/internal/interface/api/rest/routes/setting"
@@ -214,6 +217,9 @@ func NewServer(db *gorm.DB) (*Server, error) {
 		updateLessonGameActivityHandler,
 	)
 	authRouter := auth.NewAuthRouter(loginWithGoogleHandler, userRepo, teacherAppRepo, jwtService)
+	if deletionStore, ok := userRepo.(commands.AccountDeletionStore); ok {
+		authRouter.WithDeleteAccountHandler(commands.NewDeleteMyAccountHandler(deletionStore))
+	}
 	courseRouter := course.NewCourseRouter(
 		createCourseHandler,
 		updateCourseHandler,
@@ -360,6 +366,16 @@ func NewServer(db *gorm.DB) (*Server, error) {
 	vaultRouter.WithAuditRepo(auditRepo).RegisterRoutes(v1, authRequired, staffRoles, canAuthorVault, instructorOrAdmin)
 	classroomRouter.RegisterRoutes(v1, authRequired, canCreateClassrooms)
 	studentClassroomRouter.RegisterRoutes(v1, authRequired, studentOnly, restMiddleware.IPRateLimiter(5, 10))
+	userVocabRepo := infraRepo.NewMySQLUserVocabularyRepository(db).WithSettingRepo(settingRepo)
+	tutorUsageRepo := infraRepo.NewMySQLTutorUsageRepository(db)
+	registerTutor(v1, userRepo, userVocabRepo, settingRepo, tutorUsageRepo, authRequired, studentOnly)
+	legalStore := infraRepo.NewMySQLLegalStore(db)
+	legalRoute.NewRouter(
+		legalCmd.NewPublishLegalDocumentHandler(legalStore),
+		legalCmd.NewAcceptLegalHandler(legalStore),
+		legalQuery.NewGetCurrentLegalHandler(legalStore),
+		legalQuery.NewListMyAcceptancesHandler(legalStore),
+	).RegisterRoutes(v1, authRequired, adminOnly)
 	gameRouter.RegisterRoutes(v1, authRequired, canTuneGames, adminOnly)
 	gameStudentRouter.RegisterRoutes(v1, authRequired)
 	livesRouter.RegisterRoutes(v1, authRequired)
@@ -430,7 +446,6 @@ func NewServer(db *gorm.DB) (*Server, error) {
 	vault.NewDispatchRouter(dispatchVaultWordHandler).RegisterRoutes(v1, authRequired, restMiddleware.RequireAnyPermission(rbacEvaluator, access.PermNotificationsClassroomBroadcast, access.PermNotificationsGlobalAnnouncements))
 	myMemoryClient := translationInfra.NewMyMemoryClient(os.Getenv("MYMEMORY_EMAIL"))
 	vocabulary.NewVocabularyRouter(vocabQuery.NewSearchVocabularyHandler(myMemoryClient)).RegisterRoutes(v1, authRequired, restMiddleware.IPRateLimiter(10, 20))
-	userVocabRepo := infraRepo.NewMySQLUserVocabularyRepository(db).WithSettingRepo(settingRepo)
 	vocabulary.NewSM2Router(vocabQuery.NewListDueReviewsHandler(userVocabRepo), vocabCmd.NewRecordSM2ReviewHandler(userVocabRepo)).
 		WithInsightsHandler(vocabQuery.NewGetReviewInsightsHandler(userVocabRepo)).
 		RegisterRoutes(v1, authRequired)

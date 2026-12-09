@@ -115,4 +115,21 @@ func TestSetPlatformSetting_MonetizationValidationAndPENNormalization(t *testing
 			t.Fatal("expected error for invalid exchangeRatePen")
 		}
 	})
+
+	t.Run("validates tutor_policy_config and rejects invalid tts modes", func(t *testing.T) {
+		validTutor := `{"tiers":{"free":{"enabled":true,"daily_turns_limit":5,"cloud_voice_enabled":true,"voice_live_enabled":false,"custom_voices_enabled":false,"max_input_chars":400},"trial":{"enabled":true,"daily_turns_limit":20,"cloud_voice_enabled":true,"voice_live_enabled":true,"custom_voices_enabled":true,"max_input_chars":800},"course_buyer":{"enabled":true,"daily_turns_limit":30,"cloud_voice_enabled":true,"voice_live_enabled":true,"custom_voices_enabled":true,"max_input_chars":800},"classroom":{"enabled":true,"daily_turns_limit":40,"cloud_voice_enabled":true,"voice_live_enabled":true,"custom_voices_enabled":true,"max_input_chars":800},"subscription":{"enabled":true,"daily_turns_limit":80,"cloud_voice_enabled":true,"voice_live_enabled":true,"custom_voices_enabled":true,"max_input_chars":1000}},"max_output_tokens":360,"max_history_turns":6,"cache_ttl_hours":24,"improvements_daily_limit":20,"tts_mode":"cloud_with_fallback","global_daily_turns_cap":2000,"global_daily_speech_cap":1500}`
+		if err := handler.Handle(context.Background(), SetPlatformSettingCommand{
+			Key:   entities.SettingKeyTutorPolicy,
+			Value: validTutor,
+		}); err != nil {
+			t.Fatalf("unexpected error for valid tutor_policy_config: %v", err)
+		}
+		badTutor := `{"tiers":{},"max_output_tokens":360,"max_history_turns":6,"cache_ttl_hours":24,"improvements_daily_limit":20,"tts_mode":"invalid_mode","global_daily_turns_cap":2000,"global_daily_speech_cap":1500}`
+		if err := handler.Handle(context.Background(), SetPlatformSettingCommand{
+			Key:   entities.SettingKeyTutorPolicy,
+			Value: badTutor,
+		}); err == nil {
+			t.Fatal("expected error for invalid tutor tts_mode")
+		}
+	})
 }

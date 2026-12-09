@@ -3,6 +3,7 @@ package auth
 import (
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"strings"
 
@@ -125,6 +126,27 @@ type UpdateProfileRequest struct {
 	Name          string  `json:"name"`
 	LearningLevel string  `json:"learning_level"`
 	AvatarURL     *string `json:"avatar_url"`
+}
+
+// DeleteMe maneja DELETE /api/v1/users/me: elimina la cuenta propia del usuario autenticado.
+func (r *AuthRouter) DeleteMe(c *echo.Context) error {
+	userIDVal := c.Get("user_id")
+	userID, ok := userIDVal.(string)
+	if !ok || userID == "" {
+		return response.Fail(c, http.StatusUnauthorized, "Sesión no válida.")
+	}
+	if r.deleteAccountHandler == nil {
+		return response.Fail(c, http.StatusServiceUnavailable, "No se pudo eliminar tu cuenta en este momento.")
+	}
+	if err := r.deleteAccountHandler.Handle(c.Request().Context(), commands.DeleteMyAccountCommand{UserID: userID}); err != nil {
+		if errors.Is(err, commands.ErrAccountNotFound) {
+			return response.Fail(c, http.StatusNotFound, "Cuenta no encontrada.")
+		}
+		log.Printf("delete account: %v", err)
+		return response.Fail(c, http.StatusServiceUnavailable, "No se pudo eliminar tu cuenta en este momento.")
+	}
+	r.InvalidateUserCache(userID)
+	return c.JSON(http.StatusOK, map[string]any{"success": true, "data": map[string]any{"deleted": true}})
 }
 
 // UpdateMe maneja PATCH /api/v1/users/me para actualizar nombre, nivel y avatar del usuario autenticado.

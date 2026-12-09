@@ -63,6 +63,10 @@ func AutoMigrate(db *gorm.DB) error {
 		&entities.UserEntitlement{},
 		&entities.Subscription{},
 		&entities.PaymentEvent{},
+		&entities.TutorDailyUsage{},
+		&entities.LegalDocument{},
+		&entities.LegalAcceptance{},
+		&entities.TrialGuard{},
 
 		// Administración y Moderación
 		&entities.AuditLog{},
@@ -200,6 +204,13 @@ func prepareUniqueConstraints(db *gorm.DB) error {
 
 	if db.Migrator().HasTable(&entities.Order{}) && db.Migrator().HasIndex(&entities.Order{}, "idx_orders_idempotency_key") {
 		if err := db.Exec(`DROP INDEX idx_orders_idempotency_key ON orders`).Error; err != nil {
+			return err
+		}
+	}
+
+	// Tutor quota control is turns-only: legacy tokens_used column is no longer read or written.
+	if db.Migrator().HasTable(&entities.TutorDailyUsage{}) && db.Migrator().HasColumn(&entities.TutorDailyUsage{}, "tokens_used") {
+		if err := db.Migrator().DropColumn(&entities.TutorDailyUsage{}, "tokens_used"); err != nil {
 			return err
 		}
 	}
