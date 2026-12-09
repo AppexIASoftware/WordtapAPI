@@ -18,7 +18,7 @@ const (
 	DefaultElevenLabsVoiceEN = "JBFqnCBsd6RMkjVDRZzb"
 	DefaultElevenLabsVoiceES = "JBFqnCBsd6RMkjVDRZzb"
 
-	elevenLabsOutputFormat = "mp3_22050_32"
+	elevenLabsOutputFormat = "mp3_44100_128"
 	elevenLabsEndpointBase = "https://api.elevenlabs.io/v1/text-to-speech/"
 	maxSpeechAudioBytes    = 2 * 1024 * 1024
 )
@@ -122,11 +122,11 @@ func (c *ElevenLabs) ResolveVoice(lang, requestedID string) string {
 }
 
 func (c *ElevenLabs) CacheScope(lang string) string {
-	return c.model + "|" + c.VoiceFor(lang)
+	return "v2|" + c.model + "|" + c.VoiceFor(lang)
 }
 
 func (c *ElevenLabs) CacheScopeFor(lang, requestedID string) string {
-	return c.model + "|" + c.ResolveVoice(lang, requestedID)
+	return "v2|" + c.model + "|" + c.ResolveVoice(lang, requestedID)
 }
 
 func (c *ElevenLabs) Synthesize(ctx context.Context, req commands.SpeechRequest) (commands.SpeechAudio, error) {
@@ -143,9 +143,11 @@ func (c *ElevenLabs) Synthesize(ctx context.Context, req commands.SpeechRequest)
 		"text":          req.Text,
 		"model_id":      c.model,
 		"language_code": lang,
-		"voice_settings": map[string]float64{
-			"stability":        0.5,
-			"similarity_boost": 0.75,
+		"voice_settings": map[string]any{
+			"stability":         0.45,
+			"similarity_boost":  0.80,
+			"style":             0.0,
+			"use_speaker_boost": true,
 		},
 	})
 	if err != nil {

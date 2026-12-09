@@ -39,7 +39,7 @@ func TestElevenLabsSynthesizesExpectedPayloadAndVoiceRouting(t *testing.T) {
 	if err != nil || string(enOut.Data) != "ID3-MP3-DATA" || enOut.ContentType != "audio/mpeg" {
 		t.Fatalf("enOut=%+v err=%v", enOut, err)
 	}
-	if seenPath != "/v1/text-to-speech/voice-en" || seenQuery != "output_format=mp3_22050_32" ||
+	if seenPath != "/v1/text-to-speech/voice-en" || seenQuery != "output_format=mp3_44100_128" ||
 		seenKey != "el-secret-key" || seenModel != DefaultElevenLabsModel || seenLang != "en" || seenText != "Hello!" {
 		t.Fatalf("unexpected EN request: path=%s query=%s key=%s model=%s lang=%s text=%s",
 			seenPath, seenQuery, seenKey, seenModel, seenLang, seenText)
@@ -65,7 +65,7 @@ func TestElevenLabsSynthesizesExpectedPayloadAndVoiceRouting(t *testing.T) {
 
 func TestElevenLabsSanitizesVoiceAndRejectsFailures(t *testing.T) {
 	client := NewElevenLabs("key", "bad/model", "voice/../evil", "")
-	if client.VoiceFor("en") != DefaultElevenLabsVoiceEN || client.CacheScope("en") != DefaultElevenLabsModel+"|"+DefaultElevenLabsVoiceEN {
+	if client.VoiceFor("en") != DefaultElevenLabsVoiceEN || client.CacheScope("en") != "v2|"+DefaultElevenLabsModel+"|"+DefaultElevenLabsVoiceEN {
 		t.Fatalf("sanitization failed: scope=%s", client.CacheScope("en"))
 	}
 
