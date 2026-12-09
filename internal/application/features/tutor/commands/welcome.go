@@ -21,16 +21,14 @@ type WelcomeCommand struct {
 type WelcomeHandler struct {
 	profiles ProfileReader
 	provider Provider
-	budget   *DailyBudget
 	quota    *QuotaGuard
 	cache    *replyCache
 }
 
-func NewWelcomeHandler(profiles ProfileReader, provider Provider, budget *DailyBudget) *WelcomeHandler {
+func NewWelcomeHandler(profiles ProfileReader, provider Provider) *WelcomeHandler {
 	return &WelcomeHandler{
 		profiles: profiles,
 		provider: provider,
-		budget:   budget,
 		cache:    newReplyCache(welcomeCacheTTL, welcomeMaxEntries),
 	}
 }
@@ -71,16 +69,15 @@ func (h *WelcomeHandler) Handle(ctx context.Context, cmd WelcomeCommand) (Reply,
 	cacheKey := level + "|" + normalizeCacheText(topic)
 	return h.cache.do(ctx, cacheKey, func(callCtx context.Context) (Reply, error) {
 		var maxOut int
-		if hasQuota {
-			res, authErr := h.quota.AuthorizeAndReserveTurn(callCtx, cmd.UserID)
-			if authErr != nil {
-				return Reply{}, authErr
-			}
-			resolved = res
-			maxOut = res.Policy.MaxOutputTokens
-		} else if h.budget != nil && !h.budget.allow(cmd.UserID) {
-			return Reply{}, ErrBudget
+		if !hasQuota {
+			return Reply{}, ErrUnavailable
 		}
+		res, authErr := h.quota.AuthorizeAndReserveTurn(callCtx, cmd.UserID)
+		if authErr != nil {
+			return Reply{}, authErr
+		}
+		resolved = res
+		maxOut = res.Policy.MaxOutputTokens
 		reply, callErr := h.provider.Reply(callCtx, Turn{
 			Level:           level,
 			Topic:           topic,
@@ -90,9 +87,6 @@ func (h *WelcomeHandler) Handle(ctx context.Context, cmd WelcomeCommand) (Reply,
 		})
 		if callErr != nil {
 			return Reply{}, ErrUnavailable
-		}
-		if hasQuota {
-			h.quota.RecordTurnTokens(callCtx, resolved, cmd.UserID, reply.Usage, utf8.RuneCountInString(topic)+utf8.RuneCountInString(welcomeInitMessage), reply)
 		}
 		return reply, nil
 	})

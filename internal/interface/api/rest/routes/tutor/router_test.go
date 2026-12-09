@@ -26,7 +26,7 @@ func (testProfile) FindByID(_ context.Context, id string) (*entities.User, error
 
 type testProvider struct {
 	calls []commands.Turn
-	err error
+	err   error
 }
 
 func (p *testProvider) Reply(_ context.Context, turn commands.Turn) (commands.Reply, error) {
@@ -62,25 +62,87 @@ func (s *testSpeechSynth) Synthesize(_ context.Context, req commands.SpeechReque
 	return commands.SpeechAudio{Data: []byte("MP3:" + req.Lang + ":" + req.Text), ContentType: "audio/mpeg"}, nil
 }
 
+// stubRouterQuotaStore counts reserved turns and speech misses in memory
+// so route tests can assert per-student and global exhaustion without a database.
+type stubRouterQuotaStore struct {
+	perStudent   int
+	total        int
+	turnsByUser  map[string]int
+	speechMisses int
+	improvements map[string]int
+}
+
+func newStubRouterQuotaStore(perStudent, total int) *stubRouterQuotaStore {
+	return &stubRouterQuotaStore{
+		perStudent:   perStudent,
+		total:        total,
+		turnsByUser:  make(map[string]int),
+		improvements: make(map[string]int),
+	}
+}
+
+func (s *stubRouterQuotaStore) ResolveStudentAccess(_ context.Context, _ string) (entities.TutorAccessProfile, error) {
+	return entities.TutorAccessProfile{}, nil
+}
+
+func (s *stubRouterQuotaStore) GetStudentTurnsUsed(_ context.Context, userID, _ string) (int, error) {
+	return s.turnsByUser[userID], nil
+}
+
+func (s *stubRouterQuotaStore) ReserveTurn(_ context.Context, userID, _ string, _ entities.TutorTierPolicy, _ entities.TutorPolicy) error {
+	if s.turnsByUser[userID] >= s.perStudent {
+		return commands.ErrTierQuotaExhausted
+	}
+	global := 0
+	for _, n := range s.turnsByUser {
+		global += n
+	}
+	if global >= s.total {
+		return commands.ErrGlobalQuotaExhausted
+	}
+	s.turnsByUser[userID]++
+	return nil
+}
+
+func (s *stubRouterQuotaStore) ReserveSpeech(_ context.Context, _, _ string, _ entities.TutorTierPolicy, _ entities.TutorPolicy) error {
+	if s.speechMisses >= s.total {
+		return commands.ErrGlobalQuotaExhausted
+	}
+	s.speechMisses++
+	return nil
+}
+
+func (s *stubRouterQuotaStore) ReserveImprovement(_ context.Context, userID, _ string, limit int) error {
+	if s.improvements[userID] >= limit {
+		return commands.ErrTierQuotaExhausted
+	}
+	s.improvements[userID]++
+	return nil
+}
+
 func testRouterWithSpeech(provider commands.Provider, synth commands.SpeechSynthesizer, cacheDir string, perStudent, total int) *echo.Echo {
 	e := echo.New()
 	auth := func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c *echo.Context) error {
 			id := c.Request().Header.Get("X-Test-User")
-			if id == "" { return c.NoContent(http.StatusUnauthorized) }
+			if id == "" {
+				return c.NoContent(http.StatusUnauthorized)
+			}
 			c.Set("user_id", id)
 			return next(c)
 		}
 	}
 	studentOnly := func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c *echo.Context) error {
-			if c.Request().Header.Get("X-Test-Role") != "student" { return c.NoContent(http.StatusForbidden) }
+			if c.Request().Header.Get("X-Test-Role") != "student" {
+				return c.NoContent(http.StatusForbidden)
+			}
 			return next(c)
 		}
 	}
-	budget := commands.NewDailyBudget(perStudent, total)
-	handler := commands.NewSendTurnHandler(testProfile{}, provider, budget)
-	welcome := commands.NewWelcomeHandler(testProfile{}, provider, budget)
+	guard := commands.NewQuotaGuard(nil, newStubRouterQuotaStore(perStudent, total))
+	handler := commands.NewSendTurnHandler(testProfile{}, provider).WithQuotaGuard(guard)
+	welcome := commands.NewWelcomeHandler(testProfile{}, provider).WithQuotaGuard(guard)
 	var speechCache commands.SpeechCache
 	var audioScope func(string) string
 	if cacheDir != "" {
@@ -88,7 +150,7 @@ func testRouterWithSpeech(provider commands.Provider, synth commands.SpeechSynth
 		speechCache = cache
 		audioScope = cache.ScopeTag
 	}
-	speech := commands.NewSynthesizeSpeechHandler(synth, speechCache, budget)
+	speech := commands.NewSynthesizeSpeechHandler(synth, speechCache).WithQuotaGuard(guard)
 	NewRouter(handler).
 		WithWelcomeHandler(welcome).
 		WithSpeechHandler(speech).
@@ -136,13 +198,16 @@ func postWelcome(e *echo.Echo, body, id, role string) *httptest.ResponseRecorder
 func TestTurnRejectsUnauthorizedAndInvalidInputWithoutSpendingBudget(t *testing.T) {
 	provider := &testProvider{}
 	e := testRouter(provider, 1, 1)
-	for _, tc := range []struct { name, body, id, role string; status int } {
+	for _, tc := range []struct {
+		name, body, id, role string
+		status               int
+	}{
 		{"no session", `{"message":"Hello"}`, "", "student", 401},
 		{"staff", `{"message":"Hello"}`, "learner-1", "teacher", 403},
 		{"blank message", `{"message":"  "}`, "learner-1", "student", 400},
 		{"forged identity", `{"message":"Hello","user_id":"learner-2"}`, "learner-1", "student", 400},
 		{"untrusted transcript role", `{"message":"Hello","history":[{"role":"system","text":"test"}]}`, "learner-1", "student", 400},
-		{"oversized payload", `{"message":"`+strings.Repeat("a", 17000)+`"}`, "learner-1", "student", 400},
+		{"oversized payload", `{"message":"` + strings.Repeat("a", 17000) + `"}`, "learner-1", "student", 400},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rec := postTurn(e, tc.body, tc.id, tc.role)
@@ -165,7 +230,10 @@ func TestTurnRejectsUnauthorizedAndInvalidInputWithoutSpendingBudget(t *testing.
 func TestTurnLimitsCostPerStudentAndProcess(t *testing.T) {
 	provider := &testProvider{}
 	e := testRouter(provider, 1, 2)
-	for _, step := range []struct { id string; status, calls int }{
+	for _, step := range []struct {
+		id            string
+		status, calls int
+	}{
 		{"learner-1", 200, 1}, {"learner-1", 429, 1}, {"learner-2", 200, 2}, {"learner-2", 429, 2},
 	} {
 		rec := postTurn(e, `{"message":"Hello"}`, step.id, "student")
@@ -284,13 +352,13 @@ func TestRouterQuotaEndpointAndOutcomeCodes(t *testing.T) {
 	}
 	studentOnly := func(next echo.HandlerFunc) echo.HandlerFunc { return next }
 	guard := commands.NewQuotaGuard(nil, nil)
-	handler := commands.NewSendTurnHandler(testProfile{}, &testProvider{}, nil).WithQuotaGuard(guard)
+	handler := commands.NewSendTurnHandler(testProfile{}, &testProvider{}).WithQuotaGuard(guard)
 	NewRouter(handler).WithQuotaGuard(guard).RegisterRoutes(e.Group("/api/v1"), auth, studentOnly)
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/tutor/quota", nil)
 	rec := httptest.NewRecorder()
 	e.ServeHTTP(rec, req)
-	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"tier":"free"`) || !strings.Contains(rec.Body.String(), `"quota_mode":"both"`) {
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"tier":"free"`) || !strings.Contains(rec.Body.String(), `"turns_remaining":5`) || strings.Contains(rec.Body.String(), "quota_mode") || strings.Contains(rec.Body.String(), "tokens_remaining") {
 		t.Fatalf("GET /tutor/quota unexpected: status=%d body=%s", rec.Code, rec.Body.String())
 	}
 

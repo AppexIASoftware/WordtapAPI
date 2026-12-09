@@ -62,7 +62,7 @@ func TestWelcomeCachesByNormalizedTopicAndDeduplicatesInFlight(t *testing.T) {
 		started: make(chan struct{}, 4),
 		release: make(chan struct{}),
 	}
-	handler := NewWelcomeHandler(profiles, provider, NewDailyBudget(10, 10))
+	handler := NewWelcomeHandler(profiles, provider).WithQuotaGuard(NewQuotaGuard(nil, nil))
 
 	var wg sync.WaitGroup
 	results := make([]Reply, 2)
@@ -113,7 +113,7 @@ func TestWelcomeCachesByNormalizedTopicAndDeduplicatesInFlight(t *testing.T) {
 func TestWelcomeEvictsLRUAndRefreshesExpiredEntries(t *testing.T) {
 	profiles := stubProfileReader{levels: map[string]string{"u1": "beginner"}}
 	provider := &stubWelcomeProvider{}
-	handler := NewWelcomeHandler(profiles, provider, NewDailyBudget(10, 10))
+	handler := NewWelcomeHandler(profiles, provider).WithQuotaGuard(NewQuotaGuard(nil, nil))
 	handler.cache.ttl = 25 * time.Millisecond
 	handler.cache.maxEntries = 2
 
@@ -148,7 +148,13 @@ func TestWelcomeEvictsLRUAndRefreshesExpiredEntries(t *testing.T) {
 		t.Fatalf("expected t2 miss after eviction, got calls=%d", got)
 	}
 
-	time.Sleep(35 * time.Millisecond)
+	// Expire the t2 entry directly: the quota policy TTL (24h) is reapplied on every
+	// request, so waiting for the test TTL would never expire it.
+	handler.cache.mu.Lock()
+	if elem, ok := handler.cache.cache["beginner|t2"]; ok {
+		elem.Value.(*cacheEntry).expiresAt = time.Now().Add(-time.Second)
+	}
+	handler.cache.mu.Unlock()
 	if _, err := handler.Handle(context.Background(), WelcomeCommand{UserID: "u1", Topic: "t2"}); err != nil {
 		t.Fatalf("t2 expired reload failed: %v", err)
 	}
@@ -157,10 +163,10 @@ func TestWelcomeEvictsLRUAndRefreshesExpiredEntries(t *testing.T) {
 	}
 }
 
-func TestWelcomeValidatesInputAndEnforcesBudgetOnMiss(t *testing.T) {
+func TestWelcomeValidatesInputAndRequiresQuotaOnMiss(t *testing.T) {
 	profiles := stubProfileReader{levels: map[string]string{"u1": "beginner"}}
 	provider := &stubWelcomeProvider{}
-	handler := NewWelcomeHandler(profiles, provider, NewDailyBudget(1, 2))
+	handler := NewWelcomeHandler(profiles, provider).WithQuotaGuard(NewQuotaGuard(nil, nil))
 
 	if _, err := handler.Handle(context.Background(), WelcomeCommand{UserID: "", Topic: "Travel"}); !errors.Is(err, ErrInvalidTurn) {
 		t.Fatalf("expected ErrInvalidTurn for empty user, got %v", err)
@@ -173,12 +179,18 @@ func TestWelcomeValidatesInputAndEnforcesBudgetOnMiss(t *testing.T) {
 		t.Fatalf("initial miss failed: %v", err)
 	}
 	if _, err := handler.Handle(context.Background(), WelcomeCommand{UserID: "u1", Topic: "Travel"}); err != nil {
-		t.Fatalf("cached repeat should bypass budget, got %v", err)
-	}
-	if _, err := handler.Handle(context.Background(), WelcomeCommand{UserID: "u1", Topic: "Food"}); !errors.Is(err, ErrBudget) {
-		t.Fatalf("expected ErrBudget on exhausted miss, got %v", err)
+		t.Fatalf("cached repeat should bypass quota reservation, got %v", err)
 	}
 	if got := provider.calls.Load(); got != 1 {
 		t.Fatalf("expected 1 provider call, got %d", got)
+	}
+
+	// Without a quota guard the handler fails closed on a cache miss.
+	unguarded := NewWelcomeHandler(profiles, provider)
+	if _, err := unguarded.Handle(context.Background(), WelcomeCommand{UserID: "u1", Topic: "Food"}); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("expected ErrUnavailable without quota guard, got %v", err)
+	}
+	if got := provider.calls.Load(); got != 1 {
+		t.Fatalf("provider must not be called without quota, calls=%d", got)
 	}
 }

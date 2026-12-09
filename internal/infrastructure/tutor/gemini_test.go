@@ -22,7 +22,7 @@ func TestGeminiSendsBoundedStructuredRequestAndParsesReply(t *testing.T) {
 				Parts []struct{ Text string } `json:"parts"`
 			} `json:"systemInstruction"`
 			Contents []struct {
-				Role  string `json:"role"`
+				Role  string                  `json:"role"`
 				Parts []struct{ Text string } `json:"parts"`
 			} `json:"contents"`
 			GenerationConfig struct {
@@ -77,7 +77,7 @@ func TestGeminiSendsBoundedStructuredRequestAndParsesReply(t *testing.T) {
 		Message: "Hello",
 		Learner: &commands.LearnerContext{FirstName: "Ana", LessonsDone: 3},
 	})
-	if err != nil || reply.Message != "Tell me about your last job." || reply.Correction != "Usa past simple para trabajos previos." || reply.ResponseLang != commands.LangSpanish || reply.SessionMemory != "Goal: interview practice." || reply.Usage.TotalTokens != 165 {
+	if err != nil || reply.Message != "Tell me about your last job." || reply.Correction != "Usa past simple para trabajos previos." || reply.ResponseLang != commands.LangSpanish || reply.SessionMemory != "Goal: interview practice." {
 		t.Fatalf("reply=%+v, err=%v", reply, err)
 	}
 }

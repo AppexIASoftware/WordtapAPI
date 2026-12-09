@@ -10,6 +10,24 @@ import (
 )
 
 func TestMySQLTutorUsageRepository_QueriesAndLocking(t *testing.T) {
+	t.Run("quota inspection reads only the student's turn count", func(t *testing.T) {
+		state := &mockDBState{
+			onQuery: func(q string, args []driver.Value) (queryResponse, bool) {
+				if !strings.Contains(q, "SELECT `turns_used` FROM `tutor_daily_usages`") ||
+					len(args) < 2 || args[0] != "student-1" || args[1] != "2026-12-08" {
+					t.Fatalf("unexpected quota query: %s (%v)", q, args)
+				}
+				return queryResponse{columns: []string{"turns_used"}, rows: [][]driver.Value{{int64(2)}}}, true
+			},
+		}
+
+		repo := NewMySQLTutorUsageRepository(newLockingTestGormDB(t, state))
+		got, err := repo.GetStudentTurnsUsed(context.Background(), "student-1", "2026-12-08")
+		if err != nil || got != 2 || len(state.queries) != 1 {
+			t.Fatalf("expected 2 turns from one lookup, got %d, %v (%d lookups)", got, err, len(state.queries))
+		}
+	})
+
 	t.Run("ResolveStudentAccess combines entitlement lookup into one query", func(t *testing.T) {
 		entQueries := 0
 		state := &mockDBState{
@@ -50,7 +68,7 @@ func TestMySQLTutorUsageRepository_QueriesAndLocking(t *testing.T) {
 		}
 	})
 
-	t.Run("ReserveTurn locks student and __GLOBAL__ rows FOR UPDATE without SUM scan", func(t *testing.T) {
+	t.Run("ReserveTurn locks only the student row and increments __GLOBAL__ conditionally without SUM scan", func(t *testing.T) {
 		state := &mockDBState{
 			onQuery: func(q string, _ []driver.Value) (queryResponse, bool) {
 				if strings.Contains(strings.ToUpper(q), "SUM(") {
@@ -58,8 +76,8 @@ func TestMySQLTutorUsageRepository_QueriesAndLocking(t *testing.T) {
 				}
 				if strings.Contains(q, "`tutor_daily_usages`") {
 					return queryResponse{
-						columns: []string{"user_id", "usage_date", "turns_used", "tokens_used", "speech_used", "improvements_used"},
-						rows:    [][]driver.Value{{"student-1", "2026-12-08", int64(0), int64(0), int64(0), int64(0)}},
+						columns: []string{"user_id", "usage_date", "turns_used", "speech_used", "improvements_used"},
+						rows:    [][]driver.Value{{"student-1", "2026-12-08", int64(0), int64(0), int64(0)}},
 					}, true
 				}
 				return queryResponse{}, false
@@ -79,8 +97,18 @@ func TestMySQLTutorUsageRepository_QueriesAndLocking(t *testing.T) {
 				lockCount++
 			}
 		}
-		if lockCount != 2 {
-			t.Fatalf("expected 2 FOR UPDATE locks (student + __GLOBAL__), got %d", lockCount)
+		if lockCount != 1 {
+			t.Fatalf("expected 1 FOR UPDATE lock (student only), got %d", lockCount)
+		}
+
+		foundGlobalCapUpdate := false
+		for _, ex := range state.execs {
+			if strings.Contains(ex.sql, "tutor_daily_usages") && strings.Contains(ex.sql, "turns_used < ?") {
+				foundGlobalCapUpdate = true
+			}
+		}
+		if !foundGlobalCapUpdate {
+			t.Fatalf("expected conditional global turns update, got execs=%+v", state.execs)
 		}
 	})
 

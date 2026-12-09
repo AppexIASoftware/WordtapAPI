@@ -95,11 +95,6 @@ func readReply(body io.Reader) (commands.Reply, error) {
 				Content string `json:"content"`
 			} `json:"message"`
 		} `json:"choices"`
-		Usage struct {
-			PromptTokens     int `json:"prompt_tokens"`
-			CompletionTokens int `json:"completion_tokens"`
-			TotalTokens      int `json:"total_tokens"`
-		} `json:"usage"`
 	}
 	data, err := io.ReadAll(io.LimitReader(body, maxReplyBytes+1))
 	if err != nil || len(data) > maxReplyBytes || json.Unmarshal(data, &envelope) != nil ||
@@ -109,11 +104,6 @@ func readReply(body io.Reader) (commands.Reply, error) {
 	reply, parseErr := parseReplyJSON(envelope.Choices[0].Message.Content)
 	if parseErr != nil {
 		return commands.Reply{}, parseErr
-	}
-	reply.Usage = commands.TokenUsage{
-		PromptTokens:     envelope.Usage.PromptTokens,
-		CompletionTokens: envelope.Usage.CompletionTokens,
-		TotalTokens:      envelope.Usage.TotalTokens,
 	}
 	return reply, nil
 }

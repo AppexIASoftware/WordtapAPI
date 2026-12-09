@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -62,11 +63,10 @@ type Turn struct {
 }
 
 type Reply struct {
-	Message       string     `json:"message"`
-	Correction    string     `json:"correction"`
-	ResponseLang  string     `json:"response_lang"`
-	SessionMemory string     `json:"session_memory,omitempty"`
-	Usage         TokenUsage `json:"-"`
+	Message       string `json:"message"`
+	Correction    string `json:"correction"`
+	ResponseLang  string `json:"response_lang"`
+	SessionMemory string `json:"session_memory,omitempty"`
 }
 
 type Provider interface {
@@ -81,17 +81,28 @@ type LearnerContextReader interface {
 	GetTutorLearnerContext(ctx context.Context, userID string) (*LearnerContext, error)
 }
 
+type cachedLearnerEntry struct {
+	extra     *LearnerContext
+	expiresAt time.Time
+}
+
 type SendTurnHandler struct {
 	profiles     ProfileReader
 	learnerCtx   LearnerContextReader
 	provider     Provider
-	budget       *DailyBudget
 	quota        *QuotaGuard
 	starterCache *replyCache
+
+	learnerMu    sync.RWMutex
+	learnerCache map[string]cachedLearnerEntry
 }
 
-func NewSendTurnHandler(profiles ProfileReader, provider Provider, budget *DailyBudget) *SendTurnHandler {
-	return &SendTurnHandler{profiles: profiles, provider: provider, budget: budget}
+func NewSendTurnHandler(profiles ProfileReader, provider Provider) *SendTurnHandler {
+	return &SendTurnHandler{
+		profiles:     profiles,
+		provider:     provider,
+		learnerCache: make(map[string]cachedLearnerEntry),
+	}
 }
 
 func (h *SendTurnHandler) WithQuotaGuard(quota *QuotaGuard) *SendTurnHandler {
@@ -143,7 +154,7 @@ func (h *SendTurnHandler) Handle(ctx context.Context, cmd SendTurnCommand) (Repl
 		turn.MaxOutputTokens = resolved.Policy.MaxOutputTokens
 	}
 	if h.learnerCtx != nil {
-		extra, _ := h.learnerCtx.GetTutorLearnerContext(ctx, cmd.UserID)
+		extra := h.loadCachedLearnerContext(ctx, cmd.UserID)
 		turn.Learner = buildLearnerContext(profile, turn.Level, extra)
 	}
 
@@ -160,28 +171,49 @@ func (h *SendTurnHandler) Handle(ctx context.Context, cmd SendTurnCommand) (Repl
 }
 
 func (h *SendTurnHandler) executeTurn(ctx context.Context, userID string, turn Turn, resolved ResolvedTutorAccess, hasQuota bool) (Reply, error) {
-	if hasQuota {
-		var err error
-		resolved, err = h.quota.AuthorizeAndReserveTurn(ctx, userID)
-		if err != nil {
-			return Reply{}, err
-		}
-		turn.MaxOutputTokens = resolved.Policy.MaxOutputTokens
-	} else if h.budget != nil && !h.budget.allow(userID) {
-		return Reply{}, ErrBudget
+	if !hasQuota {
+		return Reply{}, ErrUnavailable
 	}
+	var err error
+	resolved, err = h.quota.AuthorizeAndReserveTurn(ctx, userID)
+	if err != nil {
+		return Reply{}, err
+	}
+	turn.MaxOutputTokens = resolved.Policy.MaxOutputTokens
 	reply, err := h.provider.Reply(ctx, turn)
 	if err != nil {
 		return Reply{}, ErrUnavailable
 	}
-	if hasQuota {
-		inputRunes := utf8.RuneCountInString(turn.Message) + utf8.RuneCountInString(turn.Topic) + utf8.RuneCountInString(turn.Summary)
-		for _, m := range turn.History {
-			inputRunes += utf8.RuneCountInString(m.Text)
-		}
-		h.quota.RecordTurnTokens(ctx, resolved, userID, reply.Usage, inputRunes, reply)
-	}
 	return reply, nil
+}
+
+func (h *SendTurnHandler) loadCachedLearnerContext(ctx context.Context, userID string) *LearnerContext {
+	if h.learnerCtx == nil || userID == "" {
+		return nil
+	}
+	now := time.Now().UTC()
+	h.learnerMu.RLock()
+	if entry, ok := h.learnerCache[userID]; ok && now.Before(entry.expiresAt) {
+		h.learnerMu.RUnlock()
+		return entry.extra
+	}
+	h.learnerMu.RUnlock()
+
+	extra, err := h.learnerCtx.GetTutorLearnerContext(ctx, userID)
+	if err != nil {
+		return nil
+	}
+
+	h.learnerMu.Lock()
+	if h.learnerCache == nil {
+		h.learnerCache = make(map[string]cachedLearnerEntry)
+	}
+	if len(h.learnerCache) >= 2048 {
+		clear(h.learnerCache)
+	}
+	h.learnerCache[userID] = cachedLearnerEntry{extra: extra, expiresAt: now.Add(60 * time.Second)}
+	h.learnerMu.Unlock()
+	return extra
 }
 
 func starterCacheKey(userID string, turn Turn) string {
@@ -219,13 +251,18 @@ func validateTurnBounds(cmd SendTurnCommand, maxMessageRunes, maxHistory int) (T
 		Message: strings.TrimSpace(cmd.Message),
 		Summary: strings.TrimSpace(cmd.Summary),
 	}
+	// Keep only the most recent context window instead of rejecting long conversations:
+	// older turns survive through the piggybacked summary.
+	history := cmd.History
+	if maxHistory > 0 && len(history) > maxHistory {
+		history = history[len(history)-maxHistory:]
+	}
 	if cmd.UserID == "" || turn.Message == "" || utf8.RuneCountInString(turn.Message) > maxMessageRunes ||
 		utf8.RuneCountInString(turn.Topic) > MaxTopicRunes ||
-		utf8.RuneCountInString(turn.Summary) > MaxSummaryRunes ||
-		len(cmd.History) > maxHistory {
+		utf8.RuneCountInString(turn.Summary) > MaxSummaryRunes {
 		return Turn{}, ErrInvalidTurn
 	}
-	for _, message := range cmd.History {
+	for _, message := range history {
 		message.Text = strings.TrimSpace(message.Text)
 		if (message.Role != LearnerRole && message.Role != AssistantRole) ||
 			message.Text == "" || utf8.RuneCountInString(message.Text) > maxMessageRunes {

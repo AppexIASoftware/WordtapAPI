@@ -83,29 +83,19 @@ func (r *MySQLTutorUsageRepository) ResolveStudentAccess(ctx context.Context, us
 	return profile, nil
 }
 
-func (r *MySQLTutorUsageRepository) GetUsageSummary(ctx context.Context, userID, dateUTC string) (entities.TutorDailyUsage, entities.TutorDailyUsage, error) {
-	var userUsage entities.TutorDailyUsage
-	if r == nil || r.db == nil {
-		return userUsage, entities.TutorDailyUsage{UsageDate: dateUTC}, nil
+func (r *MySQLTutorUsageRepository) GetStudentTurnsUsed(ctx context.Context, userID, dateUTC string) (int, error) {
+	if r == nil || r.db == nil || userID == "" {
+		return 0, nil
 	}
-	if userID != "" {
-		err := r.db.WithContext(ctx).
-			Where("user_id = ? AND usage_date = ?", userID, dateUTC).
-			First(&userUsage).Error
-		if err != nil && err != gorm.ErrRecordNotFound {
-			return userUsage, entities.TutorDailyUsage{}, err
-		}
-	}
-
-	var globalUsage entities.TutorDailyUsage
+	var usage entities.TutorDailyUsage
 	err := r.db.WithContext(ctx).
-		Where("user_id = ? AND usage_date = ?", globalUsageUserID, dateUTC).
-		First(&globalUsage).Error
-	if err != nil && err != gorm.ErrRecordNotFound {
-		return userUsage, entities.TutorDailyUsage{}, err
+		Select("turns_used").
+		Where("user_id = ? AND usage_date = ?", userID, dateUTC).
+		Take(&usage).Error
+	if err == gorm.ErrRecordNotFound {
+		return 0, nil
 	}
-	globalUsage.UsageDate = dateUTC
-	return userUsage, globalUsage, nil
+	return usage.TurnsUsed, err
 }
 
 func seedAndLockDailyUsageTx(tx *gorm.DB, userID, dateUTC string) (entities.TutorDailyUsage, error) {
@@ -135,79 +125,73 @@ func incrementUsageColumnTx(tx *gorm.DB, userID, dateUTC, col string, delta int,
 		}).Error
 }
 
-// lockUserAndGlobalTx always locks the student row before __GLOBAL__ to prevent lock-order deadlocks.
-func lockUserAndGlobalTx(tx *gorm.DB, userID, dateUTC string) (entities.TutorDailyUsage, entities.TutorDailyUsage, error) {
-	usage, err := seedAndLockDailyUsageTx(tx, userID, dateUTC)
-	if err != nil {
-		return entities.TutorDailyUsage{}, entities.TutorDailyUsage{}, err
+// seedGlobalUsageTx creates the shared __GLOBAL__ row without locking it; the cap is
+// enforced by conditional atomic updates so concurrent turns are not serialized behind a row lock.
+func seedGlobalUsageTx(tx *gorm.DB, dateUTC string) error {
+	seed := entities.TutorDailyUsage{
+		UserID:    globalUsageUserID,
+		UsageDate: dateUTC,
+		UpdatedAt: time.Now().UTC(),
 	}
-	globalUsage, err := seedAndLockDailyUsageTx(tx, globalUsageUserID, dateUTC)
-	if err != nil {
-		return entities.TutorDailyUsage{}, entities.TutorDailyUsage{}, err
-	}
-	return usage, globalUsage, nil
+	return tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&seed).Error
 }
 
-func incrementUserAndGlobalTx(tx *gorm.DB, userID, dateUTC, col string, delta int) error {
-	now := time.Now().UTC()
-	if err := incrementUsageColumnTx(tx, userID, dateUTC, col, delta, now); err != nil {
-		return err
+// tryIncrementGlobalTx atomically increments the global counter only while it is below cap
+// (cap <= 0 means unlimited). It reports false when the cap is already reached.
+func tryIncrementGlobalTx(tx *gorm.DB, dateUTC, col string, cap int) (bool, error) {
+	query := tx.Model(&entities.TutorDailyUsage{}).
+		Where("user_id = ? AND usage_date = ?", globalUsageUserID, dateUTC)
+	if cap > 0 {
+		query = query.Where(col+" < ?", cap)
 	}
-	return incrementUsageColumnTx(tx, globalUsageUserID, dateUTC, col, delta, now)
+	result := query.Updates(map[string]any{
+		col:          gorm.Expr(col + " + 1"),
+		"updated_at": time.Now().UTC(),
+	})
+	return result.RowsAffected > 0, result.Error
 }
 
 func (r *MySQLTutorUsageRepository) ReserveTurn(ctx context.Context, userID, dateUTC string, tier entities.TutorTierPolicy, policy entities.TutorPolicy) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		usage, globalUsage, err := lockUserAndGlobalTx(tx, userID, dateUTC)
+		usage, err := seedAndLockDailyUsageTx(tx, userID, dateUTC)
 		if err != nil {
 			return err
 		}
-
-		checkTurns := policy.QuotaMode == entities.TutorQuotaModeTurns || policy.QuotaMode == entities.TutorQuotaModeBoth
-		checkTokens := policy.QuotaMode == entities.TutorQuotaModeTokens || policy.QuotaMode == entities.TutorQuotaModeBoth
-
-		if checkTurns && policy.GlobalDailyTurnsCap > 0 && globalUsage.TurnsUsed >= policy.GlobalDailyTurnsCap {
-			return commands.ErrGlobalQuotaExhausted
-		}
-		if checkTokens && policy.GlobalDailyTokensCap > 0 && globalUsage.TokensUsed >= policy.GlobalDailyTokensCap {
-			return commands.ErrGlobalQuotaExhausted
-		}
-		if checkTurns && usage.TurnsUsed >= tier.DailyTurnsLimit {
+		if usage.TurnsUsed >= tier.DailyTurnsLimit {
 			return commands.ErrTierQuotaExhausted
 		}
-		if checkTokens && usage.TokensUsed >= tier.DailyTokensLimit {
-			return commands.ErrTierQuotaExhausted
-		}
-
-		return incrementUserAndGlobalTx(tx, userID, dateUTC, "turns_used", 1)
-	})
-}
-
-func (r *MySQLTutorUsageRepository) AddTokens(ctx context.Context, userID, dateUTC string, tokens int) error {
-	if tokens <= 0 || userID == "" {
-		return nil
-	}
-	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if _, _, err := lockUserAndGlobalTx(tx, userID, dateUTC); err != nil {
+		if err := seedGlobalUsageTx(tx, dateUTC); err != nil {
 			return err
 		}
-		return incrementUserAndGlobalTx(tx, userID, dateUTC, "tokens_used", tokens)
+		withinCap, err := tryIncrementGlobalTx(tx, dateUTC, "turns_used", policy.GlobalDailyTurnsCap)
+		if err != nil {
+			return err
+		}
+		if !withinCap {
+			return commands.ErrGlobalQuotaExhausted
+		}
+		return incrementUsageColumnTx(tx, userID, dateUTC, "turns_used", 1, time.Now().UTC())
 	})
 }
 
 func (r *MySQLTutorUsageRepository) ReserveSpeech(ctx context.Context, userID, dateUTC string, tier entities.TutorTierPolicy, policy entities.TutorPolicy) error {
+	// Speech has no per-user limit: only the shared global cap is enforced, so the
+	// student's row is not touched (its speech_used counter was write-only).
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		usage, globalUsage, err := lockUserAndGlobalTx(tx, userID, dateUTC)
+		if !tier.CloudVoiceEnabled {
+			return commands.ErrTTSNativeOnly
+		}
+		if err := seedGlobalUsageTx(tx, dateUTC); err != nil {
+			return err
+		}
+		withinCap, err := tryIncrementGlobalTx(tx, dateUTC, "speech_used", policy.GlobalDailySpeechCap)
 		if err != nil {
 			return err
 		}
-		if policy.GlobalDailySpeechCap > 0 && globalUsage.SpeechUsed >= policy.GlobalDailySpeechCap {
+		if !withinCap {
 			return commands.ErrGlobalQuotaExhausted
 		}
-		if usage.SpeechUsed >= tier.DailySpeechLimit {
-			return commands.ErrTierQuotaExhausted
-		}
-		return incrementUserAndGlobalTx(tx, userID, dateUTC, "speech_used", 1)
+		return nil
 	})
 }
 

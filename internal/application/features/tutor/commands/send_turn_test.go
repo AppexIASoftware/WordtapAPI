@@ -33,7 +33,7 @@ func TestSendTurnStarterCacheAndMemoryValidation(t *testing.T) {
 		"u3": "intermediate",
 	}}
 	provider := &stubTurnProvider{}
-	handler := NewSendTurnHandler(profiles, provider, NewDailyBudget(10, 10)).WithStarterCache()
+	handler := NewSendTurnHandler(profiles, provider).WithQuotaGuard(NewQuotaGuard(nil, nil)).WithStarterCache()
 
 	if _, err := handler.Handle(context.Background(), SendTurnCommand{
 		UserID:  "u1",
@@ -71,6 +71,30 @@ func TestSendTurnStarterCacheAndMemoryValidation(t *testing.T) {
 	})
 	if err != nil || withMem.SessionMemory == "" || provider.last.Summary != "Practiced coffee shop orders." || provider.calls.Load() != 2 {
 		t.Fatalf("turn with summary unexpected: reply=%+v last=%+v err=%v calls=%d", withMem, provider.last, err, provider.calls.Load())
+	}
+}
+
+func TestSendTurnTruncatesLongHistoryInsteadOfRejecting(t *testing.T) {
+	profiles := stubProfileReader{levels: map[string]string{"u1": "beginner"}}
+	provider := &stubTurnProvider{}
+	handler := NewSendTurnHandler(profiles, provider).WithQuotaGuard(NewQuotaGuard(nil, nil))
+
+	history := make([]Message, 0, 10)
+	for i := 0; i < 10; i++ {
+		history = append(history, Message{Role: AssistantRole, Text: "msg-" + string(rune('a'+i))})
+	}
+	if _, err := handler.Handle(context.Background(), SendTurnCommand{
+		UserID:  "u1",
+		Message: "Hello again",
+		History: history,
+	}); err != nil {
+		t.Fatalf("long history should be truncated, got %v", err)
+	}
+	if len(provider.last.History) != MaxHistory {
+		t.Fatalf("expected last %d history entries, got %+v", MaxHistory, provider.last.History)
+	}
+	if provider.last.History[0].Text != "msg-e" || provider.last.History[len(provider.last.History)-1].Text != "msg-j" {
+		t.Fatalf("expected most recent window, got %+v", provider.last.History)
 	}
 }
 
@@ -126,7 +150,7 @@ func TestSendTurnLearnerContextAndStarterIsolation(t *testing.T) {
 	}
 
 	provider := &stubTurnProvider{}
-	handler := NewSendTurnHandler(store, provider, NewDailyBudget(10, 10)).
+	handler := NewSendTurnHandler(store, provider).WithQuotaGuard(NewQuotaGuard(nil, nil)).
 		WithStarterCache().
 		WithLearnerContext(store)
 
@@ -160,7 +184,7 @@ func TestSendTurnLearnerContextAndStarterIsolation(t *testing.T) {
 	}
 
 	// Non-fatal fallback if extra learner telemetry lookup fails.
-	degraded := NewSendTurnHandler(store, provider, NewDailyBudget(10, 10)).
+	degraded := NewSendTurnHandler(store, provider).WithQuotaGuard(NewQuotaGuard(nil, nil)).
 		WithLearnerContext(stubLearnerStore{err: errors.New("db hiccup")})
 	if _, err := degraded.Handle(context.Background(), SendTurnCommand{UserID: "ana", Message: "Hello"}); err != nil {
 		t.Fatalf("expected non-fatal telemetry failure, got %v", err)

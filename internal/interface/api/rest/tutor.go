@@ -14,11 +14,7 @@ import (
 )
 
 const (
-	tutorTurnsPerStudent  = 20
-	tutorTurnsPerProcess  = 200
-	tutorSpeechPerStudent = 40
-	tutorSpeechPerProcess = 400
-	defaultAudioCacheDir  = "storage/tutor_audio_cache"
+	defaultAudioCacheDir = "storage/tutor_audio_cache"
 )
 
 func registerTutor(
@@ -30,7 +26,6 @@ func registerTutor(
 	auth, studentOnly echo.MiddlewareFunc,
 ) {
 	provider := resolveTutorProvider(os.Getenv)
-	budget := commands.NewDailyBudget(tutorTurnsPerStudent, tutorTurnsPerProcess)
 	var quotaGuard *commands.QuotaGuard
 	if settings != nil || quotaStore != nil {
 		quotaGuard = commands.NewQuotaGuard(settings, quotaStore)
@@ -56,17 +51,17 @@ func registerTutor(
 		audioScope = cache.ScopeTag
 		voiceAudioScope = cache.ScopeTagFor
 	}
-	speechBudget := commands.NewDailyBudget(tutorSpeechPerStudent, tutorSpeechPerProcess)
-
-	sendTurn := commands.NewSendTurnHandler(profiles, provider, budget).WithStarterCache().WithQuotaGuard(quotaGuard)
+	sendTurn := commands.NewSendTurnHandler(profiles, provider).
+		WithStarterCache().
+		WithQuotaGuard(quotaGuard)
 	if learnerReader, ok := profiles.(commands.LearnerContextReader); ok {
 		sendTurn.WithLearnerContext(learnerReader)
 	}
 
 	router := tutorRoute.NewRouter(sendTurn).
 		WithQuotaGuard(quotaGuard).
-		WithWelcomeHandler(commands.NewWelcomeHandler(profiles, provider, budget).WithQuotaGuard(quotaGuard)).
-		WithSpeechHandler(commands.NewSynthesizeSpeechHandler(synth, speechCache, speechBudget).WithQuotaGuard(quotaGuard)).
+		WithWelcomeHandler(commands.NewWelcomeHandler(profiles, provider).WithQuotaGuard(quotaGuard)).
+		WithSpeechHandler(commands.NewSynthesizeSpeechHandler(synth, speechCache).WithQuotaGuard(quotaGuard)).
 		WithAudioScope(audioScope).
 		WithVoiceAudioScope(voiceAudioScope)
 	if improvements != nil {

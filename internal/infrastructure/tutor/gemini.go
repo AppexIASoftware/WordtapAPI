@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"strings"
@@ -90,13 +91,20 @@ func (c *Gemini) Reply(ctx context.Context, turn commands.Turn) (commands.Reply,
 	request.Header.Set("x-goog-api-key", c.apiKey)
 	response, err := c.client.Do(request)
 	if err != nil {
+		log.Printf("tutor: gemini request failed: %v", err)
 		return commands.Reply{}, err
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
+		log.Printf("tutor: gemini rejected request with status %d", response.StatusCode)
 		return commands.Reply{}, errors.New("Gemini rejected tutor request")
 	}
-	return readGeminiReply(response.Body)
+	reply, err := readGeminiReply(response.Body)
+	if err != nil {
+		log.Printf("tutor: gemini invalid response: %v", err)
+		return commands.Reply{}, err
+	}
+	return reply, nil
 }
 
 func readGeminiReply(body io.Reader) (commands.Reply, error) {
@@ -110,11 +118,6 @@ func readGeminiReply(body io.Reader) (commands.Reply, error) {
 				} `json:"parts"`
 			} `json:"content"`
 		} `json:"candidates"`
-		UsageMetadata struct {
-			PromptTokenCount     int `json:"promptTokenCount"`
-			CandidatesTokenCount int `json:"candidatesTokenCount"`
-			TotalTokenCount      int `json:"totalTokenCount"`
-		} `json:"usageMetadata"`
 	}
 	data, err := io.ReadAll(io.LimitReader(body, maxReplyBytes+1))
 	if err != nil || len(data) > maxReplyBytes || json.Unmarshal(data, &envelope) != nil ||
@@ -126,11 +129,6 @@ func readGeminiReply(body io.Reader) (commands.Reply, error) {
 			reply, parseErr := parseReplyJSON(part.Text)
 			if parseErr != nil {
 				return commands.Reply{}, parseErr
-			}
-			reply.Usage = commands.TokenUsage{
-				PromptTokens:     envelope.UsageMetadata.PromptTokenCount,
-				CompletionTokens: envelope.UsageMetadata.CandidatesTokenCount,
-				TotalTokens:      envelope.UsageMetadata.TotalTokenCount,
 			}
 			return reply, nil
 		}

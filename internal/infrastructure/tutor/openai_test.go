@@ -17,11 +17,11 @@ func TestOpenAISendsBoundedStructuredRequestAndParsesReply(t *testing.T) {
 			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
 		}
 		var body struct {
-			Model string `json:"model"`
-			Store *bool `json:"store"`
-			MaxCompletionTokens int `json:"max_completion_tokens"`
-			Messages []struct { Role, Content string } `json:"messages"`
-			ResponseFormat struct { Type string } `json:"response_format"`
+			Model               string                           `json:"model"`
+			Store               *bool                            `json:"store"`
+			MaxCompletionTokens int                              `json:"max_completion_tokens"`
+			Messages            []struct{ Role, Content string } `json:"messages"`
+			ResponseFormat      struct{ Type string }            `json:"response_format"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Errorf("decode upstream request: %v", err)
@@ -44,8 +44,8 @@ func TestOpenAISendsBoundedStructuredRequestAndParsesReply(t *testing.T) {
 
 	client := NewOpenAI("fixture-key", "gpt-4.1-mini")
 	client.endpoint = remote.URL + "/v1/chat/completions"
-	reply, err := client.Reply(context.Background(), commands.Turn{Topic:"a job interview", Level:"beginner", Message:"Hello"})
-	if err != nil || reply.Message != "Tell me about your experience." || reply.Correction != "" || reply.ResponseLang != commands.LangEnglish || reply.SessionMemory != "Goal: interview prep" || reply.Usage.TotalTokens != 145 {
+	reply, err := client.Reply(context.Background(), commands.Turn{Topic: "a job interview", Level: "beginner", Message: "Hello"})
+	if err != nil || reply.Message != "Tell me about your experience." || reply.Correction != "" || reply.ResponseLang != commands.LangEnglish || reply.SessionMemory != "Goal: interview prep" {
 		t.Fatalf("reply=%+v, err=%v", reply, err)
 	}
 }

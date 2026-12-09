@@ -23,27 +23,19 @@ func TestTutorPolicyResolveTierAndValidation(t *testing.T) {
 		}
 	})
 
-	t.Run("picks highest allowance when quota mode is tokens and classroom exceeds trial", func(t *testing.T) {
+	t.Run("picks highest turns allowance when classroom exceeds subscription", func(t *testing.T) {
 		p := DefaultTutorPolicy()
-		p.QuotaMode = TutorQuotaModeTokens
 		cls := p.Tiers[TutorTierClassroom]
-		cls.DailyTokensLimit = 200000
+		cls.DailyTurnsLimit = 200
 		p.Tiers[TutorTierClassroom] = cls
 
 		if tier, _ := p.ResolveTier(TutorAccessProfile{HasActiveSubscription: true, HasActiveClassroom: true}); tier != TutorTierClassroom {
-			t.Fatalf("expected classroom with higher token allowance to win, got %s", tier)
+			t.Fatalf("expected classroom with higher turns allowance to win, got %s", tier)
 		}
 	})
 
-	t.Run("validates quota modes and rejects unknown tier keys", func(t *testing.T) {
+	t.Run("rejects unknown tier keys", func(t *testing.T) {
 		p := DefaultTutorPolicy()
-		p.QuotaMode = "invalid"
-		if _, err := ValidateTutorPolicy(p); err == nil {
-			t.Fatal("expected error for invalid quota mode")
-		}
-
-		p = DefaultTutorPolicy()
-		p.QuotaMode = TutorQuotaModeBoth
 		p.Tiers["vip_hacker"] = TutorTierPolicy{Enabled: true}
 		if _, err := ValidateTutorPolicy(p); err == nil {
 			t.Fatal("expected error for unknown tier key")

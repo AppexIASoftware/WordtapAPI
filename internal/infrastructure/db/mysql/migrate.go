@@ -205,5 +205,12 @@ func prepareUniqueConstraints(db *gorm.DB) error {
 		}
 	}
 
+	// Tutor quota control is turns-only: legacy tokens_used column is no longer read or written.
+	if db.Migrator().HasTable(&entities.TutorDailyUsage{}) && db.Migrator().HasColumn(&entities.TutorDailyUsage{}, "tokens_used") {
+		if err := db.Migrator().DropColumn(&entities.TutorDailyUsage{}, "tokens_used"); err != nil {
+			return err
+		}
+	}
+
 	return nil
 }

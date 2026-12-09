@@ -94,10 +94,10 @@ func (c *memSpeechCache) Do(ctx context.Context, req SpeechRequest, load func(co
 	return data, ct, false, nil
 }
 
-func TestSynthesizeSpeechValidationAndBudgetBypassOnCacheHit(t *testing.T) {
+func TestSynthesizeSpeechValidationAndCacheBypassOnHit(t *testing.T) {
 	synth := &stubSpeechSynth{}
 	cache := newMemSpeechCache()
-	handler := NewSynthesizeSpeechHandler(synth, cache, NewDailyBudget(1, 2))
+	handler := NewSynthesizeSpeechHandler(synth, cache).WithQuotaGuard(NewQuotaGuard(nil, nil))
 
 	for _, cmd := range []SynthesizeSpeechCommand{
 		{UserID: "", Text: "Hello", Lang: "en"},
@@ -115,23 +115,32 @@ func TestSynthesizeSpeechValidationAndBudgetBypassOnCacheHit(t *testing.T) {
 		t.Fatalf("first call unexpected: out=%+v err=%v", first, err)
 	}
 
-	// Normalized text hits cache without consuming daily budget.
+	// Normalized text hits cache without a new synthesis.
 	second, err := handler.Handle(context.Background(), SynthesizeSpeechCommand{UserID: "u1", Text: "Hello world!", Lang: "en"})
 	if err != nil || !second.Cached || string(second.Data) != "MP3:en:Hello world!" {
 		t.Fatalf("cached repeat unexpected: out=%+v err=%v", second, err)
 	}
 
-	// Uncached text hits per-student budget (1).
-	if _, err := handler.Handle(context.Background(), SynthesizeSpeechCommand{UserID: "u1", Text: "New text", Lang: "en"}); !errors.Is(err, ErrBudget) {
-		t.Fatalf("expected ErrBudget on miss, got %v", err)
+	// Uncached text synthesizes again (quota store is nil here, so misses are allowed).
+	if out, err := handler.Handle(context.Background(), SynthesizeSpeechCommand{UserID: "u1", Text: "New text", Lang: "en"}); err != nil || out.Cached || string(out.Data) != "MP3:en:New text" {
+		t.Fatalf("uncached miss unexpected: out=%+v err=%v", out, err)
 	}
-	if synth.calls.Load() != 1 {
-		t.Fatalf("expected 1 synth call, got %d", synth.calls.Load())
+	if synth.calls.Load() != 2 {
+		t.Fatalf("expected 2 synth calls, got %d", synth.calls.Load())
+	}
+
+	// Without a quota guard, a cache miss fails closed without synthesizing.
+	unguarded := NewSynthesizeSpeechHandler(synth, newMemSpeechCache())
+	if _, err := unguarded.Handle(context.Background(), SynthesizeSpeechCommand{UserID: "u1", Text: "Another text", Lang: "en"}); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("expected ErrUnavailable without quota guard, got %v", err)
+	}
+	if synth.calls.Load() != 2 {
+		t.Fatalf("synth must not be called without quota, calls=%d", synth.calls.Load())
 	}
 }
 
 func TestSynthesizeSpeechDeduplicatesInFlightAndHandlesUnavailable(t *testing.T) {
-	disabled := NewSynthesizeSpeechHandler(nil, newMemSpeechCache(), NewDailyBudget(5, 5))
+	disabled := NewSynthesizeSpeechHandler(nil, newMemSpeechCache()).WithQuotaGuard(NewQuotaGuard(nil, nil))
 	if _, err := disabled.Handle(context.Background(), SynthesizeSpeechCommand{UserID: "u1", Text: "Hi"}); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("expected ErrUnavailable when synth is nil, got %v", err)
 	}
@@ -141,7 +150,7 @@ func TestSynthesizeSpeechDeduplicatesInFlightAndHandlesUnavailable(t *testing.T)
 		release: make(chan struct{}),
 	}
 	cache := newMemSpeechCache()
-	handler := NewSynthesizeSpeechHandler(synth, cache, NewDailyBudget(5, 5))
+	handler := NewSynthesizeSpeechHandler(synth, cache).WithQuotaGuard(NewQuotaGuard(nil, nil))
 
 	var wg sync.WaitGroup
 	outs := make([]SpeechAudio, 2)

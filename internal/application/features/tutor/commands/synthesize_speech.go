@@ -45,16 +45,15 @@ type SynthesizeSpeechCommand struct {
 	VoiceID string `json:"voice_id"`
 }
 
-// SynthesizeSpeechHandler generates and caches tutor speech audio with daily miss budgeting.
+// SynthesizeSpeechHandler generates and caches tutor speech audio; only cache misses consume quota.
 type SynthesizeSpeechHandler struct {
-	synth  SpeechSynthesizer
-	cache  SpeechCache
-	budget *DailyBudget
-	quota  *QuotaGuard
+	synth SpeechSynthesizer
+	cache SpeechCache
+	quota *QuotaGuard
 }
 
-func NewSynthesizeSpeechHandler(synth SpeechSynthesizer, cache SpeechCache, budget *DailyBudget) *SynthesizeSpeechHandler {
-	return &SynthesizeSpeechHandler{synth: synth, cache: cache, budget: budget}
+func NewSynthesizeSpeechHandler(synth SpeechSynthesizer, cache SpeechCache) *SynthesizeSpeechHandler {
+	return &SynthesizeSpeechHandler{synth: synth, cache: cache}
 }
 
 func (h *SynthesizeSpeechHandler) WithQuotaGuard(quota *QuotaGuard) *SynthesizeSpeechHandler {
@@ -118,12 +117,11 @@ func (h *SynthesizeSpeechHandler) Handle(ctx context.Context, cmd SynthesizeSpee
 }
 
 func (h *SynthesizeSpeechHandler) loadSpeech(ctx context.Context, userID string, req SpeechRequest, resolved ResolvedTutorAccess, hasQuota bool) ([]byte, string, error) {
-	if hasQuota {
-		if err := h.quota.ReserveSpeechMiss(ctx, resolved, userID); err != nil {
-			return nil, "", err
-		}
-	} else if h.budget != nil && !h.budget.allow(userID) {
-		return nil, "", ErrBudget
+	if !hasQuota {
+		return nil, "", ErrUnavailable
+	}
+	if err := h.quota.ReserveSpeechMiss(ctx, resolved, userID); err != nil {
+		return nil, "", err
 	}
 	out, err := h.synth.Synthesize(ctx, req)
 	if err != nil || len(out.Data) == 0 {

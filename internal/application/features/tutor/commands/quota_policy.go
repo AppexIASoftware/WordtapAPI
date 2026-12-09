@@ -7,7 +7,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"github.com/AppexIASoftware/WordtapAPI/internal/domain/entities"
 )
@@ -25,36 +24,20 @@ const (
 	accessCacheTTL = 45 * time.Second
 )
 
-// TokenUsage captures upstream LLM token accounting without exposing internal telemetry in JSON replies.
-type TokenUsage struct {
-	PromptTokens     int `json:"-"`
-	CompletionTokens int `json:"-"`
-	TotalTokens      int `json:"-"`
-}
-
 // TutorQuotaStatus reports the student's effective tier, remaining limits, and feature gates.
+// It only carries fields the mobile app consumes; internal counters stay server-side.
 type TutorQuotaStatus struct {
-	Tier                 string `json:"tier"`
-	QuotaMode            string `json:"quota_mode"`
-	Enabled              bool   `json:"enabled"`
-	TurnsUsed            int    `json:"turns_used"`
-	TurnsLimit           int    `json:"turns_limit"`
-	TurnsRemaining       int    `json:"turns_remaining"`
-	TokensUsed           int    `json:"tokens_used"`
-	TokensLimit          int    `json:"tokens_limit"`
-	TokensRemaining      int    `json:"tokens_remaining"`
-	SpeechUsed           int    `json:"speech_used"`
-	SpeechLimit          int    `json:"speech_limit"`
-	SpeechRemaining      int    `json:"speech_remaining"`
-	ImprovementsUsed     int    `json:"improvements_used"`
-	ImprovementsLimit    int    `json:"improvements_limit"`
-	VoiceLiveEnabled     bool   `json:"voice_live_enabled"`
-	CustomVoicesEnabled  bool   `json:"custom_voices_enabled"`
-	MaxInputChars        int    `json:"max_input_chars"`
-	MaxOutputTokens      int    `json:"max_output_tokens"`
-	MaxHistoryTurns      int    `json:"max_history_turns"`
-	TTSMode              string `json:"tts_mode"`
-	ResetAt              string `json:"reset_at"`
+	Tier                string `json:"tier"`
+	Enabled             bool   `json:"enabled"`
+	TurnsUsed           int    `json:"turns_used"`
+	TurnsLimit          int    `json:"turns_limit"`
+	TurnsRemaining      int    `json:"turns_remaining"`
+	CloudVoiceEnabled   bool   `json:"cloud_voice_enabled"`
+	VoiceLiveEnabled    bool   `json:"voice_live_enabled"`
+	CustomVoicesEnabled bool   `json:"custom_voices_enabled"`
+	MaxInputChars       int    `json:"max_input_chars"`
+	MaxHistoryTurns     int    `json:"max_history_turns"`
+	ResetAt             string `json:"reset_at"`
 }
 
 // PolicySettingReader reads dynamic platform settings by key.
@@ -65,19 +48,18 @@ type PolicySettingReader interface {
 // QuotaStore persists and enforces per-student and global daily Tutor AI consumption.
 type QuotaStore interface {
 	ResolveStudentAccess(ctx context.Context, userID string) (entities.TutorAccessProfile, error)
-	GetUsageSummary(ctx context.Context, userID, dateUTC string) (user entities.TutorDailyUsage, global entities.TutorDailyUsage, err error)
+	GetStudentTurnsUsed(ctx context.Context, userID, dateUTC string) (int, error)
 	ReserveTurn(ctx context.Context, userID, dateUTC string, tier entities.TutorTierPolicy, policy entities.TutorPolicy) error
-	AddTokens(ctx context.Context, userID, dateUTC string, tokens int) error
 	ReserveSpeech(ctx context.Context, userID, dateUTC string, tier entities.TutorTierPolicy, policy entities.TutorPolicy) error
 	ReserveImprovement(ctx context.Context, userID, dateUTC string, limit int) error
 }
 
 // ResolvedTutorAccess holds the resolved policy and active student tier for a request.
 type ResolvedTutorAccess struct {
-	Policy   entities.TutorPolicy
-	TierKey  string
-	Tier     entities.TutorTierPolicy
-	DateUTC  string
+	Policy  entities.TutorPolicy
+	TierKey string
+	Tier    entities.TutorTierPolicy
+	DateUTC string
 }
 
 type cachedStudentAccess struct {
@@ -186,13 +168,13 @@ func (g *QuotaGuard) InspectQuota(ctx context.Context, userID string) (*TutorQuo
 	if err != nil {
 		return nil, err
 	}
-	var userUsage entities.TutorDailyUsage
+	var turnsUsed int
 	if g != nil && g.store != nil {
-		u, _, uErr := g.store.GetUsageSummary(ctx, userID, res.DateUTC)
+		u, uErr := g.store.GetStudentTurnsUsed(ctx, userID, res.DateUTC)
 		if uErr != nil {
 			return nil, uErr
 		}
-		userUsage = u
+		turnsUsed = u
 	}
 
 	now := g.now().UTC()
@@ -200,25 +182,15 @@ func (g *QuotaGuard) InspectQuota(ctx context.Context, userID string) (*TutorQuo
 
 	return &TutorQuotaStatus{
 		Tier:                res.TierKey,
-		QuotaMode:           res.Policy.QuotaMode,
 		Enabled:             res.Tier.Enabled,
-		TurnsUsed:           userUsage.TurnsUsed,
+		TurnsUsed:           turnsUsed,
 		TurnsLimit:          res.Tier.DailyTurnsLimit,
-		TurnsRemaining:      remainingInt(res.Tier.DailyTurnsLimit, userUsage.TurnsUsed),
-		TokensUsed:          userUsage.TokensUsed,
-		TokensLimit:         res.Tier.DailyTokensLimit,
-		TokensRemaining:     remainingInt(res.Tier.DailyTokensLimit, userUsage.TokensUsed),
-		SpeechUsed:          userUsage.SpeechUsed,
-		SpeechLimit:         res.Tier.DailySpeechLimit,
-		SpeechRemaining:     remainingInt(res.Tier.DailySpeechLimit, userUsage.SpeechUsed),
-		ImprovementsUsed:    userUsage.ImprovementsUsed,
-		ImprovementsLimit:   res.Policy.ImprovementsDailyLimit,
+		TurnsRemaining:      remainingInt(res.Tier.DailyTurnsLimit, turnsUsed),
+		CloudVoiceEnabled:   res.Tier.Enabled && res.Tier.CloudVoiceEnabled && res.Policy.TTSMode != entities.TutorTTSModeNativeOnly,
 		VoiceLiveEnabled:    res.Tier.Enabled && res.Tier.VoiceLiveEnabled,
 		CustomVoicesEnabled: res.Tier.Enabled && res.Tier.CustomVoicesEnabled,
 		MaxInputChars:       res.Tier.MaxInputChars,
-		MaxOutputTokens:     res.Policy.MaxOutputTokens,
 		MaxHistoryTurns:     res.Policy.MaxHistoryTurns,
-		TTSMode:             res.Policy.TTSMode,
 		ResetAt:             nextReset.Format(time.RFC3339),
 	}, nil
 }
@@ -240,29 +212,12 @@ func (g *QuotaGuard) AuthorizeAndReserveTurn(ctx context.Context, userID string)
 	return res, nil
 }
 
-func (g *QuotaGuard) RecordTurnTokens(ctx context.Context, res ResolvedTutorAccess, userID string, usage TokenUsage, inputRunes int, reply Reply) {
-	if g == nil || g.store == nil || userID == "" {
-		return
-	}
-	tokens := usage.TotalTokens
-	if tokens <= 0 {
-		tokens = usage.PromptTokens + usage.CompletionTokens
-	}
-	if tokens <= 0 {
-		outputRunes := utf8.RuneCountInString(reply.Message) + utf8.RuneCountInString(reply.Correction) + utf8.RuneCountInString(reply.SessionMemory)
-		tokens = estimateTokens(inputRunes, outputRunes)
-	}
-	if tokens > 0 {
-		_ = g.store.AddTokens(ctx, userID, res.DateUTC, tokens)
-	}
-}
-
 func (g *QuotaGuard) AuthorizeSpeechRequest(ctx context.Context, userID, voiceID string) (ResolvedTutorAccess, error) {
 	res, err := g.ResolveAccess(ctx, userID)
 	if err != nil {
 		return ResolvedTutorAccess{}, ErrUnavailable
 	}
-	if res.Policy.TTSMode == entities.TutorTTSModeNativeOnly {
+	if res.Policy.TTSMode == entities.TutorTTSModeNativeOnly || !res.Tier.CloudVoiceEnabled {
 		return res, ErrTTSNativeOnly
 	}
 	if !res.Tier.Enabled {
@@ -301,12 +256,4 @@ func remainingInt(limit, used int) int {
 		return 0
 	}
 	return rem
-}
-
-func estimateTokens(inputRunes, outputRunes int) int {
-	total := (inputRunes+outputRunes+3)/4 + 120
-	if total < 32 {
-		return 32
-	}
-	return total
 }
