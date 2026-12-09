@@ -141,7 +141,7 @@ func (r *Router) listVoices(c *echo.Context) error {
 	if r.quota != nil {
 		userID, _ := c.Get("user_id").(string)
 		if res, err := r.quota.ResolveAccess(c.Request().Context(), userID); err == nil {
-			if res.Policy.TTSMode == "native_only" || !res.Tier.Enabled || res.Tier.DailySpeechLimit <= 0 {
+			if res.Policy.TTSMode == "native_only" || !res.Tier.Enabled || !res.Tier.CloudVoiceEnabled {
 				speechEnabled = false
 			}
 			customVoicesEnabled = res.Tier.Enabled && res.Tier.CustomVoicesEnabled
