@@ -153,3 +153,27 @@ func TestDeductAndRefillLives(t *testing.T) {
 		t.Errorf("expected LastLifeLostAt to be nil after refill")
 	}
 }
+
+func TestDailyLivesReset(t *testing.T) {
+	day1 := time.Date(2026, 12, 9, 15, 0, 0, 0, time.UTC)
+	stats := &UserLearningStats{LivesRemaining: 1, MaxLives: 5}
+	stats.ApplyDailyReset(7, day1)
+	if stats.LivesRemaining != 7 || stats.MaxLives != 7 {
+		t.Errorf("expected reset to configured max 7, got lives=%d max=%d", stats.LivesRemaining, stats.MaxLives)
+	}
+	if stats.NeedsDailyReset(day1.Add(3 * time.Hour)) {
+		t.Errorf("same UTC day must not need reset")
+	}
+	if !stats.NeedsDailyReset(day1.Add(24 * time.Hour)) {
+		t.Errorf("next UTC day must need reset")
+	}
+	stats.LivesRemaining = 2
+	stats.ApplyDailyReset(7, day1.Add(24*time.Hour))
+	if stats.LivesRemaining != 7 {
+		t.Errorf("expected daily reset to refill to 7, got %d", stats.LivesRemaining)
+	}
+	stats.ApplyDailyReset(0, day1.Add(48*time.Hour))
+	if stats.LivesRemaining != 5 || stats.MaxLives != 5 {
+		t.Errorf("expected invalid max to fall back to 5, got lives=%d max=%d", stats.LivesRemaining, stats.MaxLives)
+	}
+}

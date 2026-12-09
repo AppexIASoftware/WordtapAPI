@@ -58,7 +58,9 @@ type mockConn struct{ state *mockDBState }
 
 func (c *mockConn) Prepare(string) (driver.Stmt, error) { return nil, errors.New("not implemented") }
 func (c *mockConn) Close() error                        { return nil }
-func (c *mockConn) Begin() (driver.Tx, error)           { return c.BeginTx(context.Background(), driver.TxOptions{}) }
+func (c *mockConn) Begin() (driver.Tx, error) {
+	return c.BeginTx(context.Background(), driver.TxOptions{})
+}
 func (c *mockConn) BeginTx(context.Context, driver.TxOptions) (driver.Tx, error) {
 	c.state.events = append(c.state.events, "BEGIN")
 	if c.state.beginErr != nil {
@@ -182,7 +184,7 @@ func TestUserStatsTransactionsAndLocking(t *testing.T) {
 		}
 		repo := &MySQLUserRepository{db: newLockingTestGormDB(t, state)}
 
-		stats, err := repo.DeductUserLife(context.Background(), "user-1")
+		stats, err := repo.DeductUserLife(context.Background(), domainRepo.DeductLifeParams{UserID: "user-1", Context: domainRepo.LivesContextGlobal})
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}

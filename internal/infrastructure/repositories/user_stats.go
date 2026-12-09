@@ -2,7 +2,9 @@ package repositories
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -11,6 +13,108 @@ import (
 	"github.com/AppexIASoftware/WordtapAPI/internal/domain/entities"
 	domainRepo "github.com/AppexIASoftware/WordtapAPI/internal/domain/repositories"
 )
+
+const monetizationPlansSettingKey = "monetization_plans_config"
+
+const (
+	defaultMaxLives  = 5
+	maxLivesUpperCap = 50
+)
+
+// resolveMaxLives reads the Studio-configured free lives cap (monetization setting), clamping defensively.
+func (r *MySQLUserRepository) resolveMaxLives(ctx context.Context, fallback int) int {
+	if fallback <= 0 {
+		fallback = defaultMaxLives
+	}
+	if r == nil || r.settings == nil {
+		return fallback
+	}
+	setting, err := r.settings.Get(ctx, monetizationPlansSettingKey)
+	if err != nil || setting == nil || strings.TrimSpace(setting.Value) == "" {
+		return fallback
+	}
+	var payload struct {
+		FreeLives int `json:"freeLives"`
+	}
+	if err := json.Unmarshal([]byte(setting.Value), &payload); err != nil {
+		return fallback
+	}
+	if payload.FreeLives < 1 || payload.FreeLives > maxLivesUpperCap {
+		return fallback
+	}
+	return payload.FreeLives
+}
+
+// ensureDailyResetTx refills lives when the stored reset date is from a previous UTC day.
+func (r *MySQLUserRepository) ensureDailyResetTx(ctx context.Context, tx *gorm.DB, stats *entities.UserLearningStats) error {
+	now := time.Now().UTC()
+	if !stats.NeedsDailyReset(now) {
+		return nil
+	}
+	stats.ApplyDailyReset(r.resolveMaxLives(ctx, stats.MaxLives), now)
+	return tx.Model(&entities.UserLearningStats{}).
+		Where("user_id = ?", stats.UserID).
+		Updates(map[string]any{
+			"lives_remaining":   stats.LivesRemaining,
+			"max_lives":         stats.MaxLives,
+			"last_life_lost_at": nil,
+			"lives_reset_date":  stats.LivesResetDate,
+			"updated_at":        now,
+		}).Error
+}
+
+// isLifeDeductionExemptTx reports whether this deduction must not consume a life:
+// active subscription (trialing included), or a course/classroom lesson the user is entitled to.
+func (r *MySQLUserRepository) isLifeDeductionExemptTx(tx *gorm.DB, params domainRepo.DeductLifeParams, now time.Time) (bool, error) {
+	var subCount int64
+	if err := tx.Model(&entities.Subscription{}).
+		Where("user_id = ? AND status IN ? AND (current_period_end IS NULL OR current_period_end > ?)",
+			params.UserID, []string{"active", "trialing"}, now).
+		Count(&subCount).Error; err != nil {
+		return false, err
+	}
+	if subCount > 0 {
+		return true, nil
+	}
+	if params.Context != domainRepo.LivesContextCourse && params.Context != domainRepo.LivesContextClassroom {
+		return false, nil
+	}
+
+	courseID := params.CourseID
+	if params.LessonID != "" {
+		var lesson entities.Lesson
+		if err := tx.Select("course_id").Take(&lesson, "id = ?", params.LessonID).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return false, nil
+			}
+			return false, err
+		}
+		courseID = lesson.CourseID
+	}
+	if courseID == "" {
+		return false, nil
+	}
+
+	if params.Context == domainRepo.LivesContextCourse {
+		var entitled int64
+		if err := tx.Model(&entities.UserEntitlement{}).
+			Where("user_id = ? AND is_active = ? AND starts_at <= ? AND (ends_at IS NULL OR ends_at > ?) AND entitlement_type = ? AND course_id = ?",
+				params.UserID, true, now, now, entities.ProductTypeOneTimeCourse, courseID).
+			Count(&entitled).Error; err != nil {
+			return false, err
+		}
+		return entitled > 0, nil
+	}
+
+	var enrolled int64
+	if err := tx.Table("classroom_enrollments ce").
+		Joins("JOIN classrooms c ON c.id = ce.classroom_id").
+		Where("ce.student_id = ? AND c.course_id = ? AND c.is_active = ?", params.UserID, courseID, true).
+		Count(&enrolled).Error; err != nil {
+		return false, err
+	}
+	return enrolled > 0, nil
+}
 
 func lockOrInitLearningStats(tx *gorm.DB, userID string) (*entities.UserLearningStats, error) {
 	seed := entities.UserLearningStats{
@@ -33,30 +137,43 @@ func lockOrInitLearningStats(tx *gorm.DB, userID string) (*entities.UserLearning
 func (r *MySQLUserRepository) GetLearningStats(ctx context.Context, userID string) (*entities.UserLearningStats, error) {
 	var stats entities.UserLearningStats
 	err := r.db.WithContext(ctx).Where("user_id = ?", userID).First(&stats).Error
-	if err == nil {
+	if err == nil && !stats.NeedsDailyReset(time.Now().UTC()) {
 		return &stats, nil
 	}
-	if !errors.Is(err, gorm.ErrRecordNotFound) {
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, err
 	}
 	var initialized *entities.UserLearningStats
 	if txErr := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var lockErr error
 		initialized, lockErr = lockOrInitLearningStats(tx, userID)
-		return lockErr
+		if lockErr != nil {
+			return lockErr
+		}
+		return r.ensureDailyResetTx(ctx, tx, initialized)
 	}); txErr != nil {
 		return nil, txErr
 	}
 	return initialized, nil
 }
 
-func (r *MySQLUserRepository) DeductUserLife(ctx context.Context, userID string) (*entities.UserLearningStats, error) {
+func (r *MySQLUserRepository) DeductUserLife(ctx context.Context, params domainRepo.DeductLifeParams) (*entities.UserLearningStats, error) {
 	var stats *entities.UserLearningStats
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var txErr error
-		stats, txErr = lockOrInitLearningStats(tx, userID)
+		stats, txErr = lockOrInitLearningStats(tx, params.UserID)
 		if txErr != nil {
 			return txErr
+		}
+		if err := r.ensureDailyResetTx(ctx, tx, stats); err != nil {
+			return err
+		}
+		exempt, txErr := r.isLifeDeductionExemptTx(tx, params, time.Now().UTC())
+		if txErr != nil {
+			return txErr
+		}
+		if exempt {
+			return nil
 		}
 		if !stats.DeductLife() {
 			return nil
@@ -64,7 +181,7 @@ func (r *MySQLUserRepository) DeductUserLife(ctx context.Context, userID string)
 		now := time.Now().UTC()
 		stats.UpdatedAt = now
 		return tx.Model(&entities.UserLearningStats{}).
-			Where("user_id = ?", userID).
+			Where("user_id = ?", params.UserID).
 			Updates(map[string]any{
 				"lives_remaining":   stats.LivesRemaining,
 				"last_life_lost_at": stats.LastLifeLostAt,
@@ -85,6 +202,9 @@ func (r *MySQLUserRepository) RefillUserLives(ctx context.Context, userID string
 		if txErr != nil {
 			return txErr
 		}
+		if err := r.ensureDailyResetTx(ctx, tx, stats); err != nil {
+			return err
+		}
 		stats.RefillLives()
 		now := time.Now().UTC()
 		stats.UpdatedAt = now
@@ -92,7 +212,9 @@ func (r *MySQLUserRepository) RefillUserLives(ctx context.Context, userID string
 			Where("user_id = ?", userID).
 			Updates(map[string]any{
 				"lives_remaining":   stats.LivesRemaining,
+				"max_lives":         stats.MaxLives,
 				"last_life_lost_at": nil,
+				"lives_reset_date":  stats.LivesResetDate,
 				"updated_at":        now,
 			}).Error
 	})
@@ -113,8 +235,32 @@ func (r *MySQLUserRepository) RecordGameVictory(ctx context.Context, params doma
 		if err != nil {
 			return err
 		}
+		if err := r.ensureDailyResetTx(ctx, tx, stats); err != nil {
+			return err
+		}
 
 		if params.LessonID != "" {
+			if params.TeacherGameID != "" {
+				var link entities.LessonGame
+				linkErr := tx.Select("sort_order", "is_required").
+					Where("lesson_id = ? AND teacher_game_id = ?", params.LessonID, params.TeacherGameID).
+					Take(&link).Error
+				if linkErr != nil && !errors.Is(linkErr, gorm.ErrRecordNotFound) {
+					return linkErr
+				}
+				if linkErr == nil && link.IsRequired {
+					var incomplete int64
+					if err := tx.Model(&entities.LessonGame{}).
+						Where("lesson_id = ? AND is_required = ? AND sort_order < ?", params.LessonID, true, link.SortOrder).
+						Where("NOT EXISTS (SELECT 1 FROM user_lesson_games ulg WHERE ulg.user_id = ? AND ulg.lesson_id = lesson_games.lesson_id AND ulg.teacher_game_id = lesson_games.teacher_game_id)", params.UserID).
+						Count(&incomplete).Error; err != nil {
+						return err
+					}
+					if incomplete > 0 {
+						return domainRepo.ErrGameOutOfSequence
+					}
+				}
+			}
 			seedProg := entities.UserLessonProgress{
 				UserID:         params.UserID,
 				LessonID:       params.LessonID,

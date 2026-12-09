@@ -17,7 +17,7 @@ func (m *mockStatsRepo) GetLearningStats(ctx context.Context, userID string) (*e
 	return nil, nil
 }
 
-func (m *mockStatsRepo) DeductUserLife(ctx context.Context, userID string) (*entities.UserLearningStats, error) {
+func (m *mockStatsRepo) DeductUserLife(ctx context.Context, params repositories.DeductLifeParams) (*entities.UserLearningStats, error) {
 	return nil, nil
 }
 

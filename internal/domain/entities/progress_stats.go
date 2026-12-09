@@ -152,6 +152,7 @@ type UserLearningStats struct {
 	LivesRemaining    int        `gorm:"default:5;not null" json:"lives_remaining"`
 	MaxLives          int        `gorm:"default:5;not null" json:"max_lives"`
 	LastLifeLostAt    *time.Time `json:"last_life_lost_at,omitempty"`
+	LivesResetDate    *time.Time `gorm:"type:date" json:"-"`
 	AccuracyPercent   float64    `gorm:"type:decimal(5,2);default:0.00;not null" json:"accuracy_percent"`
 	LastActivityDate  *time.Time `gorm:"type:date;index:idx_learning_last_activity" json:"last_activity_date"`
 	UpdatedAt         time.Time  `json:"updated_at"`
@@ -175,6 +176,32 @@ func (s *UserLearningStats) RefillLives() {
 	}
 	s.LivesRemaining = s.MaxLives
 	s.LastLifeLostAt = nil
+}
+
+// utcDate truncates t to its UTC calendar date (midnight UTC).
+func utcDate(t time.Time) time.Time {
+	u := t.UTC()
+	return time.Date(u.Year(), u.Month(), u.Day(), 0, 0, 0, 0, time.UTC)
+}
+
+// NeedsDailyReset reports whether lives were last reset on a previous UTC day (or never).
+func (s *UserLearningStats) NeedsDailyReset(now time.Time) bool {
+	if s.LivesResetDate == nil {
+		return true
+	}
+	return utcDate(*s.LivesResetDate).Before(utcDate(now))
+}
+
+// ApplyDailyReset refills lives to maxLives and stamps today's UTC date.
+func (s *UserLearningStats) ApplyDailyReset(maxLives int, now time.Time) {
+	if maxLives <= 0 {
+		maxLives = 5
+	}
+	s.MaxLives = maxLives
+	s.LivesRemaining = maxLives
+	s.LastLifeLostAt = nil
+	today := utcDate(now)
+	s.LivesResetDate = &today
 }
 
 func (s *UserLearningStats) RecordVictory(starsEarned int, wordsPracticed int, now time.Time) {

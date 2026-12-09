@@ -2,9 +2,13 @@ package repositories
 
 import (
 	"context"
+	"errors"
 
 	"github.com/AppexIASoftware/WordtapAPI/internal/domain/entities"
 )
+
+// ErrGameOutOfSequence is returned when a required lesson game is completed before an earlier required game.
+var ErrGameOutOfSequence = errors.New("required game completed out of sequence")
 
 // UserRepository defines the persistence contract for users, OAuth accounts, and sessions.
 type UserRepository interface {
@@ -54,10 +58,25 @@ type RecordProgressResult struct {
 	GamesCompleted    int  `json:"games_completed"`
 }
 
+// Lives contexts: where a life deduction happens. The server uses them to apply exemptions.
+const (
+	LivesContextGlobal    = "global"
+	LivesContextCourse    = "course"
+	LivesContextClassroom = "classroom"
+)
+
+// DeductLifeParams identifies a life deduction and its gameplay context.
+type DeductLifeParams struct {
+	UserID   string
+	Context  string
+	LessonID string
+	CourseID string
+}
+
 // UserLearningStatsRepository defines operations for student telemetry, lives, and streaks.
 type UserLearningStatsRepository interface {
 	GetLearningStats(ctx context.Context, userID string) (*entities.UserLearningStats, error)
-	DeductUserLife(ctx context.Context, userID string) (*entities.UserLearningStats, error)
+	DeductUserLife(ctx context.Context, params DeductLifeParams) (*entities.UserLearningStats, error)
 	RefillUserLives(ctx context.Context, userID string) (*entities.UserLearningStats, error)
 	RecordGameVictory(ctx context.Context, params RecordProgressParams) (*RecordProgressResult, error)
 	GetCompletedLessonIDs(ctx context.Context, userID string) ([]string, error)

@@ -11,15 +11,16 @@ import (
 )
 
 type MySQLUserRepository struct {
-	db *gorm.DB
+	db       *gorm.DB
+	settings domainRepo.PlatformSettingRepository
 }
 
 func NewMySQLUserRepository(db *gorm.DB) domainRepo.UserRepository {
 	return &MySQLUserRepository{db: db}
 }
 
-func NewMySQLUserLearningStatsRepository(db *gorm.DB) domainRepo.UserLearningStatsRepository {
-	return &MySQLUserRepository{db: db}
+func NewMySQLUserLearningStatsRepository(db *gorm.DB, settings domainRepo.PlatformSettingRepository) domainRepo.UserLearningStatsRepository {
+	return &MySQLUserRepository{db: db, settings: settings}
 }
 
 func NewMySQLStaffRepository(db *gorm.DB) domainRepo.StaffRepository {
@@ -166,4 +167,3 @@ func (r *MySQLUserRepository) RevokeAllSessions(ctx context.Context, userID stri
 		Where("user_id = ? AND revoked_at IS NULL", userID).
 		Update("revoked_at", &now).Error
 }
-

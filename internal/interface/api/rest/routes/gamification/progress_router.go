@@ -1,12 +1,14 @@
 package gamification
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/labstack/echo/v5"
 
 	"github.com/AppexIASoftware/WordtapAPI/internal/application/features/gamification/commands"
 	"github.com/AppexIASoftware/WordtapAPI/internal/application/features/gamification/queries"
+	"github.com/AppexIASoftware/WordtapAPI/internal/domain/repositories"
 	"github.com/AppexIASoftware/WordtapAPI/internal/interface/api/rest/response"
 )
 
@@ -60,6 +62,9 @@ func (r *ProgressRouter) FinishGameProgress(c *echo.Context) error {
 		WordsPracticed: req.WordsPracticed,
 	})
 	if err != nil {
+		if errors.Is(err, repositories.ErrGameOutOfSequence) {
+			return response.Fail(c, http.StatusConflict, "Primero completá el juego anterior de esta lección.")
+		}
 		return response.Error(c, http.StatusInternalServerError, "No se pudo registrar el progreso del juego.", err)
 	}
 

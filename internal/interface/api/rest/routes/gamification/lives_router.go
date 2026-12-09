@@ -1,7 +1,10 @@
 package gamification
 
 import (
+	"encoding/json"
+	"io"
 	"net/http"
+	"strings"
 
 	"github.com/labstack/echo/v5"
 
@@ -51,6 +54,12 @@ func (r *LivesRouter) GetLives(c *echo.Context) error {
 	})
 }
 
+type deductLifeRequest struct {
+	Context  string `json:"context"`
+	LessonID string `json:"lesson_id"`
+	CourseID string `json:"course_id"`
+}
+
 // DeductLife maneja POST /api/v1/gamification/lives/deduct
 func (r *LivesRouter) DeductLife(c *echo.Context) error {
 	userID, _ := c.Get("user_id").(string)
@@ -58,7 +67,34 @@ func (r *LivesRouter) DeductLife(c *echo.Context) error {
 		return response.Fail(c, http.StatusUnauthorized, "Sesión no válida.")
 	}
 
-	stats, err := r.statsRepo.DeductUserLife(c.Request().Context(), userID)
+	var payload deductLifeRequest
+	if c.Request().Body != nil {
+		body, readErr := io.ReadAll(io.LimitReader(c.Request().Body, 4096))
+		if readErr != nil {
+			return response.Fail(c, http.StatusBadRequest, "Datos inválidos.")
+		}
+		if len(strings.TrimSpace(string(body))) > 0 {
+			if err := json.Unmarshal(body, &payload); err != nil {
+				return response.Fail(c, http.StatusBadRequest, "Datos inválidos.")
+			}
+		}
+	}
+	contextValue := strings.ToLower(strings.TrimSpace(payload.Context))
+	if contextValue == "" {
+		contextValue = repositories.LivesContextGlobal
+	}
+	if contextValue != repositories.LivesContextGlobal &&
+		contextValue != repositories.LivesContextCourse &&
+		contextValue != repositories.LivesContextClassroom {
+		return response.Fail(c, http.StatusBadRequest, "Contexto de juego inválido.")
+	}
+
+	stats, err := r.statsRepo.DeductUserLife(c.Request().Context(), repositories.DeductLifeParams{
+		UserID:   userID,
+		Context:  contextValue,
+		LessonID: strings.TrimSpace(payload.LessonID),
+		CourseID: strings.TrimSpace(payload.CourseID),
+	})
 	if err != nil {
 		return response.Error(c, http.StatusInternalServerError, "No se pudo actualizar la vida.", err)
 	}

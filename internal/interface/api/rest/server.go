@@ -275,7 +275,7 @@ func NewServer(db *gorm.DB) (*Server, error) {
 	listStudentTeacherGamesHandler := gameQuery.NewListStudentTeacherGamesHandler(classroomRepo, teacherGameRepo).WithCourseGameAccess(courseGameAccess)
 	getStudentTeacherGameDetailHandler := gameQuery.NewGetStudentTeacherGameDetailHandler(classroomRepo, teacherGameRepo).WithCourseGameAccess(courseGameAccess)
 	gameStudentRouter := gamification.NewGameStudentRouter(listStudentTeacherGamesHandler, getStudentTeacherGameDetailHandler)
-	statsRepo := infraRepo.NewMySQLUserLearningStatsRepository(db)
+	statsRepo := infraRepo.NewMySQLUserLearningStatsRepository(db, settingRepo)
 	livesRouter := gamification.NewLivesRouter(statsRepo)
 	recordGameVictoryHandler := gameCmd.NewRecordGameVictoryHandler(statsRepo)
 	getUserProgressHandler := gameQuery.NewGetUserProgressHandler(statsRepo)
