@@ -217,6 +217,9 @@ func NewServer(db *gorm.DB) (*Server, error) {
 		updateLessonGameActivityHandler,
 	)
 	authRouter := auth.NewAuthRouter(loginWithGoogleHandler, userRepo, teacherAppRepo, jwtService)
+	if deletionStore, ok := userRepo.(commands.AccountDeletionStore); ok {
+		authRouter.WithDeleteAccountHandler(commands.NewDeleteMyAccountHandler(deletionStore))
+	}
 	courseRouter := course.NewCourseRouter(
 		createCourseHandler,
 		updateCourseHandler,

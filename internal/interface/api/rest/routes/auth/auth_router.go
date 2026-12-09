@@ -25,6 +25,7 @@ type userCacheEntry struct {
 
 type AuthRouter struct {
 	loginWithGoogleHandler *commands.LoginWithGoogleHandler
+	deleteAccountHandler   *commands.DeleteMyAccountHandler
 	userRepo               repositories.UserRepository
 	teacherAppRepo         repositories.TeacherApplicationRepository
 	jwtService             *security.JWTService
@@ -43,6 +44,12 @@ func NewAuthRouter(
 		teacherAppRepo:         teacherAppRepo,
 		jwtService:             jwtService,
 	}
+}
+
+// WithDeleteAccountHandler habilita la baja de cuenta propia (DELETE /users/me).
+func (r *AuthRouter) WithDeleteAccountHandler(handler *commands.DeleteMyAccountHandler) *AuthRouter {
+	r.deleteAccountHandler = handler
+	return r
 }
 
 // InvalidateUserCache elimina la entrada en caché del usuario tras actualizaciones externas de perfil.
@@ -66,6 +73,9 @@ func (r *AuthRouter) RegisterRoutes(v1 *echo.Group, authRequired echo.Middleware
 	usersGroup.Use(authRequired)
 	usersGroup.GET("/me", r.GetMe)
 	usersGroup.PATCH("/me", r.UpdateMe)
+	if r.deleteAccountHandler != nil {
+		usersGroup.DELETE("/me", r.DeleteMe)
+	}
 }
 
 type GoogleLoginRequest struct {
