@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -45,20 +46,19 @@ func (r *MySQLUserRepository) resolveMaxLives(ctx context.Context, fallback int)
 	return payload.FreeLives
 }
 
-// ensureDailyResetTx refills lives when the stored reset date is from a previous UTC day.
-func (r *MySQLUserRepository) ensureDailyResetTx(ctx context.Context, tx *gorm.DB, stats *entities.UserLearningStats) error {
+// ensureExhaustionResetTx refills lives once a full day has passed since the balance was exhausted.
+func (r *MySQLUserRepository) ensureExhaustionResetTx(ctx context.Context, tx *gorm.DB, stats *entities.UserLearningStats) error {
 	now := time.Now().UTC()
-	if !stats.NeedsDailyReset(now) {
+	if !stats.NeedsExhaustionReset(now) {
 		return nil
 	}
-	stats.ApplyDailyReset(r.resolveMaxLives(ctx, stats.MaxLives), now)
+	stats.ApplyExhaustionReset(r.resolveMaxLives(ctx, stats.MaxLives))
 	return tx.Model(&entities.UserLearningStats{}).
 		Where("user_id = ?", stats.UserID).
 		Updates(map[string]any{
 			"lives_remaining":   stats.LivesRemaining,
 			"max_lives":         stats.MaxLives,
 			"last_life_lost_at": nil,
-			"lives_reset_date":  stats.LivesResetDate,
 			"updated_at":        now,
 		}).Error
 }
@@ -66,18 +66,33 @@ func (r *MySQLUserRepository) ensureDailyResetTx(ctx context.Context, tx *gorm.D
 // isLifeDeductionExemptTx reports whether this deduction must not consume a life:
 // active subscription (trialing included), or a course/classroom lesson the user is entitled to.
 func (r *MySQLUserRepository) isLifeDeductionExemptTx(tx *gorm.DB, params domainRepo.DeductLifeParams, now time.Time) (bool, error) {
-	var subCount int64
-	if err := tx.Model(&entities.Subscription{}).
-		Where("user_id = ? AND status IN ? AND (current_period_end IS NULL OR current_period_end > ?)",
-			params.UserID, []string{"active", "trialing"}, now).
-		Count(&subCount).Error; err != nil {
-		return false, err
-	}
-	if subCount > 0 {
-		return true, nil
-	}
-	if params.Context != domainRepo.LivesContextCourse && params.Context != domainRepo.LivesContextClassroom {
-		return false, nil
+	// Classroom games are governed solely by the classroom purchase rule:
+	// a platform subscription does not exempt deductions inside a classroom.
+	if params.Context != domainRepo.LivesContextClassroom {
+		var subCount int64
+		if err := tx.Model(&entities.Subscription{}).
+			Where("user_id = ? AND status IN ? AND (current_period_end IS NULL OR current_period_end > ?)",
+				params.UserID, []string{"active", "trialing"}, now).
+			Count(&subCount).Error; err != nil {
+			return false, err
+		}
+		if subCount > 0 {
+			return true, nil
+		}
+		// A current monthly entitlement also counts as an active subscription,
+		// mirroring billing.HasActiveSubscription used by content access.
+		if err := tx.Model(&entities.UserEntitlement{}).
+			Where("user_id = ? AND entitlement_type = ? AND is_active = ? AND starts_at <= ? AND (ends_at IS NULL OR ends_at > ?)",
+				params.UserID, entities.ProductTypeMonthlySubscription, true, now, now).
+			Count(&subCount).Error; err != nil {
+			return false, err
+		}
+		if subCount > 0 {
+			return true, nil
+		}
+		if params.Context != domainRepo.LivesContextCourse {
+			return false, nil
+		}
 	}
 
 	courseID := params.CourseID
@@ -91,29 +106,102 @@ func (r *MySQLUserRepository) isLifeDeductionExemptTx(tx *gorm.DB, params domain
 		}
 		courseID = lesson.CourseID
 	}
-	if courseID == "" {
+
+	if params.Context == domainRepo.LivesContextCourse {
+		if courseID == "" {
+			return false, nil
+		}
+		// Mirror billing entitlement resolution: a direct course link or a
+		// product attached to the course both grant the exemption.
+		return hasCourseEntitlementTx(tx, params.UserID, courseID, now)
+	}
+
+	if params.ClassroomID == "" && courseID == "" {
 		return false, nil
 	}
 
-	if params.Context == domainRepo.LivesContextCourse {
-		var entitled int64
-		if err := tx.Model(&entities.UserEntitlement{}).
-			Where("user_id = ? AND is_active = ? AND starts_at <= ? AND (ends_at IS NULL OR ends_at > ?) AND entitlement_type = ? AND course_id = ?",
-				params.UserID, true, now, now, entities.ProductTypeOneTimeCourse, courseID).
-			Count(&entitled).Error; err != nil {
-			return false, err
-		}
-		return entitled > 0, nil
+	var candidates []entities.Classroom
+	classroomQuery := tx.Model(&entities.Classroom{}).Where("is_active = ?", true)
+	if params.ClassroomID != "" {
+		classroomQuery = classroomQuery.Where("id = ?", params.ClassroomID)
+	} else {
+		classroomQuery = classroomQuery.Where("course_id = ? OR assigned_courses LIKE ?", courseID, "%"+courseID+"%")
 	}
-
-	var enrolled int64
-	if err := tx.Table("classroom_enrollments ce").
-		Joins("JOIN classrooms c ON c.id = ce.classroom_id").
-		Where("ce.student_id = ? AND c.course_id = ? AND c.is_active = ?", params.UserID, courseID, true).
-		Count(&enrolled).Error; err != nil {
+	if err := classroomQuery.Find(&candidates).Error; err != nil {
 		return false, err
 	}
-	return enrolled > 0, nil
+
+	for _, classroom := range candidates {
+		var enrolled int64
+		if err := tx.Model(&entities.ClassroomEnrollment{}).
+			Where("classroom_id = ? AND student_id = ?", classroom.ID, params.UserID).
+			Count(&enrolled).Error; err != nil {
+			return false, err
+		}
+		if enrolled == 0 {
+			continue
+		}
+
+		assignedIDs := assignedCourseIDs(classroom)
+		unlocked := false
+		for _, assignedID := range assignedIDs {
+			entitled, err := hasCourseEntitlementTx(tx, params.UserID, assignedID, now)
+			if err != nil {
+				return false, err
+			}
+			if entitled {
+				unlocked = true
+				break
+			}
+		}
+		if !unlocked {
+			continue
+		}
+
+		if courseID != "" && slices.Contains(assignedIDs, courseID) {
+			return true, nil
+		}
+
+		if params.TeacherGameID != "" {
+			var game entities.TeacherGame
+			if err := tx.Where("id = ?", params.TeacherGameID).First(&game).Error; err != nil {
+				if errors.Is(err, gorm.ErrRecordNotFound) {
+					return false, nil
+				}
+				return false, err
+			}
+			if game.CourseID != nil && slices.Contains(assignedIDs, *game.CourseID) {
+				return true, nil
+			}
+			if teacherGameMatchesClassroom(&game, classroom) {
+				return true, nil
+			}
+		}
+	}
+
+	return false, nil
+}
+
+// teacherGameMatchesClassroom mirrors the audience rule used when listing
+// student teacher games: the game must belong to the classroom's teacher and
+// explicitly assign the classroom.
+func teacherGameMatchesClassroom(game *entities.TeacherGame, classroom entities.Classroom) bool {
+	if game == nil || game.AssignedClassroomIDs == nil || !classroom.IsActive {
+		return false
+	}
+	if classroom.TeacherID != game.TeacherID {
+		return false
+	}
+	var ids []string
+	if json.Unmarshal([]byte(*game.AssignedClassroomIDs), &ids) != nil {
+		return false
+	}
+	for _, id := range ids {
+		if id == classroom.ID {
+			return true
+		}
+	}
+	return false
 }
 
 func lockOrInitLearningStats(tx *gorm.DB, userID string) (*entities.UserLearningStats, error) {
@@ -137,7 +225,7 @@ func lockOrInitLearningStats(tx *gorm.DB, userID string) (*entities.UserLearning
 func (r *MySQLUserRepository) GetLearningStats(ctx context.Context, userID string) (*entities.UserLearningStats, error) {
 	var stats entities.UserLearningStats
 	err := r.db.WithContext(ctx).Where("user_id = ?", userID).First(&stats).Error
-	if err == nil && !stats.NeedsDailyReset(time.Now().UTC()) {
+	if err == nil && !stats.NeedsExhaustionReset(time.Now().UTC()) {
 		return &stats, nil
 	}
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
@@ -150,7 +238,7 @@ func (r *MySQLUserRepository) GetLearningStats(ctx context.Context, userID strin
 		if lockErr != nil {
 			return lockErr
 		}
-		return r.ensureDailyResetTx(ctx, tx, initialized)
+		return r.ensureExhaustionResetTx(ctx, tx, initialized)
 	}); txErr != nil {
 		return nil, txErr
 	}
@@ -165,7 +253,7 @@ func (r *MySQLUserRepository) DeductUserLife(ctx context.Context, params domainR
 		if txErr != nil {
 			return txErr
 		}
-		if err := r.ensureDailyResetTx(ctx, tx, stats); err != nil {
+		if err := r.ensureExhaustionResetTx(ctx, tx, stats); err != nil {
 			return err
 		}
 		exempt, txErr := r.isLifeDeductionExemptTx(tx, params, time.Now().UTC())
@@ -194,34 +282,35 @@ func (r *MySQLUserRepository) DeductUserLife(ctx context.Context, params domainR
 	return stats, nil
 }
 
-func (r *MySQLUserRepository) RefillUserLives(ctx context.Context, userID string) (*entities.UserLearningStats, error) {
-	var stats *entities.UserLearningStats
+// GetLivesState returns the authoritative balance and play decision for a
+// context after applying any due daily reset.
+func (r *MySQLUserRepository) GetLivesState(ctx context.Context, params domainRepo.DeductLifeParams) (*domainRepo.LivesState, error) {
+	var state *domainRepo.LivesState
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var txErr error
-		stats, txErr = lockOrInitLearningStats(tx, userID)
+		stats, txErr := lockOrInitLearningStats(tx, params.UserID)
 		if txErr != nil {
 			return txErr
 		}
-		if err := r.ensureDailyResetTx(ctx, tx, stats); err != nil {
+		if err := r.ensureExhaustionResetTx(ctx, tx, stats); err != nil {
 			return err
 		}
-		stats.RefillLives()
 		now := time.Now().UTC()
-		stats.UpdatedAt = now
-		return tx.Model(&entities.UserLearningStats{}).
-			Where("user_id = ?", userID).
-			Updates(map[string]any{
-				"lives_remaining":   stats.LivesRemaining,
-				"max_lives":         stats.MaxLives,
-				"last_life_lost_at": nil,
-				"lives_reset_date":  stats.LivesResetDate,
-				"updated_at":        now,
-			}).Error
+		exempt, txErr := r.isLifeDeductionExemptTx(tx, params, now)
+		if txErr != nil {
+			return txErr
+		}
+		state = &domainRepo.LivesState{
+			Stats:        stats,
+			DeductsLives: !exempt,
+			CanPlay:      exempt || stats.LivesRemaining > 0,
+			NextResetAt:  stats.NextLivesResetAt(),
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	return stats, nil
+	return state, nil
 }
 
 func (r *MySQLUserRepository) RecordGameVictory(ctx context.Context, params domainRepo.RecordProgressParams) (*domainRepo.RecordProgressResult, error) {
@@ -235,7 +324,7 @@ func (r *MySQLUserRepository) RecordGameVictory(ctx context.Context, params doma
 		if err != nil {
 			return err
 		}
-		if err := r.ensureDailyResetTx(ctx, tx, stats); err != nil {
+		if err := r.ensureExhaustionResetTx(ctx, tx, stats); err != nil {
 			return err
 		}
 

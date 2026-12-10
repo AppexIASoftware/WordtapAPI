@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/labstack/echo/v5"
 
@@ -36,10 +37,14 @@ func (m *mockStatsRepo) DeductUserLife(ctx context.Context, params domainRepo.De
 	return s, nil
 }
 
-func (m *mockStatsRepo) RefillUserLives(ctx context.Context, userID string) (*entities.UserLearningStats, error) {
-	s, _ := m.GetLearningStats(ctx, userID)
-	s.RefillLives()
-	return s, nil
+func (m *mockStatsRepo) GetLivesState(ctx context.Context, params domainRepo.DeductLifeParams) (*domainRepo.LivesState, error) {
+	s, _ := m.GetLearningStats(ctx, params.UserID)
+	return &domainRepo.LivesState{
+		Stats:        s,
+		DeductsLives: true,
+		CanPlay:      s.LivesRemaining > 0,
+		NextResetAt:  s.UpdatedAt.Add(24 * time.Hour),
+	}, nil
 }
 
 func (m *mockStatsRepo) RecordGameVictory(ctx context.Context, params domainRepo.RecordProgressParams) (*domainRepo.RecordProgressResult, error) {
@@ -122,23 +127,13 @@ func TestLivesRouter(t *testing.T) {
 		}
 	})
 
-	t.Run("POST /api/v1/gamification/lives/refill restores hearts", func(t *testing.T) {
+	t.Run("POST /api/v1/gamification/lives/refill is removed", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/lives/refill", nil)
 		rec := httptest.NewRecorder()
 		e.ServeHTTP(rec, req)
 
-		if rec.Code != http.StatusOK {
-			t.Fatalf("expected 200, got %d", rec.Code)
-		}
-
-		var res struct {
-			Data struct {
-				LivesRemaining int `json:"lives_remaining"`
-			} `json:"data"`
-		}
-		json.Unmarshal(rec.Body.Bytes(), &res)
-		if res.Data.LivesRemaining != 5 {
-			t.Errorf("expected 5 lives, got %d", res.Data.LivesRemaining)
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("expected 404, got %d", rec.Code)
 		}
 	})
 }

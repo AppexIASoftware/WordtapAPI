@@ -152,7 +152,6 @@ type UserLearningStats struct {
 	LivesRemaining    int        `gorm:"default:5;not null" json:"lives_remaining"`
 	MaxLives          int        `gorm:"default:5;not null" json:"max_lives"`
 	LastLifeLostAt    *time.Time `json:"last_life_lost_at,omitempty"`
-	LivesResetDate    *time.Time `gorm:"type:date" json:"-"`
 	AccuracyPercent   float64    `gorm:"type:decimal(5,2);default:0.00;not null" json:"accuracy_percent"`
 	LastActivityDate  *time.Time `gorm:"type:date;index:idx_learning_last_activity" json:"last_activity_date"`
 	UpdatedAt         time.Time  `json:"updated_at"`
@@ -170,38 +169,35 @@ func (s *UserLearningStats) DeductLife() bool {
 	return false
 }
 
-func (s *UserLearningStats) RefillLives() {
-	if s.MaxLives <= 0 {
-		s.MaxLives = 5
+// NeedsExhaustionReset reports whether an exhausted balance has waited a
+// full day since the last lost life (or was exhausted without a timestamp).
+func (s *UserLearningStats) NeedsExhaustionReset(now time.Time) bool {
+	if s.LivesRemaining > 0 {
+		return false
 	}
-	s.LivesRemaining = s.MaxLives
-	s.LastLifeLostAt = nil
-}
-
-// utcDate truncates t to its UTC calendar date (midnight UTC).
-func utcDate(t time.Time) time.Time {
-	u := t.UTC()
-	return time.Date(u.Year(), u.Month(), u.Day(), 0, 0, 0, 0, time.UTC)
-}
-
-// NeedsDailyReset reports whether lives were last reset on a previous UTC day (or never).
-func (s *UserLearningStats) NeedsDailyReset(now time.Time) bool {
-	if s.LivesResetDate == nil {
+	if s.LastLifeLostAt == nil {
 		return true
 	}
-	return utcDate(*s.LivesResetDate).Before(utcDate(now))
+	return !now.Before(s.LastLifeLostAt.Add(24 * time.Hour))
 }
 
-// ApplyDailyReset refills lives to maxLives and stamps today's UTC date.
-func (s *UserLearningStats) ApplyDailyReset(maxLives int, now time.Time) {
+// ApplyExhaustionReset refills an exhausted balance to maxLives.
+func (s *UserLearningStats) ApplyExhaustionReset(maxLives int) {
 	if maxLives <= 0 {
 		maxLives = 5
 	}
 	s.MaxLives = maxLives
 	s.LivesRemaining = maxLives
 	s.LastLifeLostAt = nil
-	today := utcDate(now)
-	s.LivesResetDate = &today
+}
+
+// NextLivesResetAt returns when lives become available again, or the zero
+// time when the balance is not exhausted.
+func (s *UserLearningStats) NextLivesResetAt() time.Time {
+	if s.LivesRemaining > 0 || s.LastLifeLostAt == nil {
+		return time.Time{}
+	}
+	return s.LastLifeLostAt.Add(24 * time.Hour)
 }
 
 func (s *UserLearningStats) RecordVictory(starsEarned int, wordsPracticed int, now time.Time) {

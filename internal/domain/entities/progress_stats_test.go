@@ -144,35 +144,48 @@ func TestDeductAndRefillLives(t *testing.T) {
 	if stats.DeductLife() {
 		t.Errorf("expected DeductLife to return false when at 0")
 	}
-
-	stats.RefillLives()
-	if stats.LivesRemaining != 5 {
-		t.Errorf("expected 5 lives after refill, got %d", stats.LivesRemaining)
-	}
-	if stats.LastLifeLostAt != nil {
-		t.Errorf("expected LastLifeLostAt to be nil after refill")
-	}
 }
 
-func TestDailyLivesReset(t *testing.T) {
+func TestExhaustionLivesReset(t *testing.T) {
 	day1 := time.Date(2026, 12, 9, 15, 0, 0, 0, time.UTC)
 	stats := &UserLearningStats{LivesRemaining: 1, MaxLives: 5}
-	stats.ApplyDailyReset(7, day1)
+
+	// Partial balances never reset.
+	if stats.NeedsExhaustionReset(day1.Add(72 * time.Hour)) {
+		t.Errorf("partial balance must not need reset")
+	}
+	if !stats.NextLivesResetAt().IsZero() {
+		t.Errorf("partial balance must not report a pending reset")
+	}
+
+	// Exhausted balance waits a full day from the last lost life.
+	exhaustedAt := day1
+	stats.LivesRemaining = 0
+	stats.LastLifeLostAt = &exhaustedAt
+	if stats.NeedsExhaustionReset(exhaustedAt.Add(23 * time.Hour)) {
+		t.Errorf("exhausted balance must not reset before 24h")
+	}
+	if got, want := stats.NextLivesResetAt(), exhaustedAt.Add(24*time.Hour); !got.Equal(want) {
+		t.Errorf("expected next reset %v, got %v", want, got)
+	}
+	if !stats.NeedsExhaustionReset(exhaustedAt.Add(24 * time.Hour)) {
+		t.Errorf("exhausted balance must reset after 24h")
+	}
+	stats.ApplyExhaustionReset(7)
 	if stats.LivesRemaining != 7 || stats.MaxLives != 7 {
 		t.Errorf("expected reset to configured max 7, got lives=%d max=%d", stats.LivesRemaining, stats.MaxLives)
 	}
-	if stats.NeedsDailyReset(day1.Add(3 * time.Hour)) {
-		t.Errorf("same UTC day must not need reset")
+	if stats.LastLifeLostAt != nil {
+		t.Errorf("expected LastLifeLostAt cleared after reset")
 	}
-	if !stats.NeedsDailyReset(day1.Add(24 * time.Hour)) {
-		t.Errorf("next UTC day must need reset")
+
+	// Invalid max falls back to 5; exhausted without timestamp resets immediately.
+	stats.LivesRemaining = 0
+	stats.LastLifeLostAt = nil
+	if !stats.NeedsExhaustionReset(day1) {
+		t.Errorf("exhausted balance without timestamp must need reset")
 	}
-	stats.LivesRemaining = 2
-	stats.ApplyDailyReset(7, day1.Add(24*time.Hour))
-	if stats.LivesRemaining != 7 {
-		t.Errorf("expected daily reset to refill to 7, got %d", stats.LivesRemaining)
-	}
-	stats.ApplyDailyReset(0, day1.Add(48*time.Hour))
+	stats.ApplyExhaustionReset(0)
 	if stats.LivesRemaining != 5 || stats.MaxLives != 5 {
 		t.Errorf("expected invalid max to fall back to 5, got lives=%d max=%d", stats.LivesRemaining, stats.MaxLives)
 	}

@@ -3,6 +3,7 @@ package repositories
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/AppexIASoftware/WordtapAPI/internal/domain/entities"
 )
@@ -67,17 +68,27 @@ const (
 
 // DeductLifeParams identifies a life deduction and its gameplay context.
 type DeductLifeParams struct {
-	UserID   string
-	Context  string
-	LessonID string
-	CourseID string
+	UserID        string
+	Context       string
+	LessonID      string
+	CourseID      string
+	ClassroomID   string
+	TeacherGameID string
+}
+
+// LivesState is the authoritative daily-lives balance and play decision for a context.
+type LivesState struct {
+	Stats        *entities.UserLearningStats
+	CanPlay      bool
+	DeductsLives bool
+	NextResetAt  time.Time
 }
 
 // UserLearningStatsRepository defines operations for student telemetry, lives, and streaks.
 type UserLearningStatsRepository interface {
 	GetLearningStats(ctx context.Context, userID string) (*entities.UserLearningStats, error)
 	DeductUserLife(ctx context.Context, params DeductLifeParams) (*entities.UserLearningStats, error)
-	RefillUserLives(ctx context.Context, userID string) (*entities.UserLearningStats, error)
+	GetLivesState(ctx context.Context, params DeductLifeParams) (*LivesState, error)
 	RecordGameVictory(ctx context.Context, params RecordProgressParams) (*RecordProgressResult, error)
 	GetCompletedLessonIDs(ctx context.Context, userID string) ([]string, error)
 }

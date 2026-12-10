@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/labstack/echo/v5"
 
@@ -28,7 +29,6 @@ func (r *LivesRouter) RegisterRoutes(v1 *echo.Group, authRequired echo.Middlewar
 
 	group.GET("", r.GetLives)
 	group.POST("/deduct", r.DeductLife)
-	group.POST("/refill", r.RefillLives)
 }
 
 // GetLives maneja GET /api/v1/gamification/lives
@@ -38,7 +38,14 @@ func (r *LivesRouter) GetLives(c *echo.Context) error {
 		return response.Fail(c, http.StatusUnauthorized, "Sesión no válida.")
 	}
 
-	stats, err := r.statsRepo.GetLearningStats(c.Request().Context(), userID)
+	params := livesParamsFromQuery(c, userID)
+	if params.Context != repositories.LivesContextGlobal &&
+		params.Context != repositories.LivesContextCourse &&
+		params.Context != repositories.LivesContextClassroom {
+		return response.Fail(c, http.StatusBadRequest, "Contexto de juego inválido.")
+	}
+
+	state, err := r.statsRepo.GetLivesState(c.Request().Context(), params)
 	if err != nil {
 		return response.Error(c, http.StatusInternalServerError, "No se pudieron obtener las vidas del usuario.", err)
 	}
@@ -46,18 +53,46 @@ func (r *LivesRouter) GetLives(c *echo.Context) error {
 	return c.JSON(http.StatusOK, map[string]any{
 		"success": true,
 		"data": map[string]any{
-			"lives_remaining": stats.LivesRemaining,
-			"max_lives":       stats.MaxLives,
-			"total_stars":     stats.TotalStars,
-			"total_points":    stats.TotalPoints,
+			"lives_remaining": state.Stats.LivesRemaining,
+			"max_lives":       state.Stats.MaxLives,
+			"total_stars":     state.Stats.TotalStars,
+			"total_points":    state.Stats.TotalPoints,
+			"can_play":        state.CanPlay,
+			"deducts_lives":   state.DeductsLives,
+			"next_reset_at":   formatNextResetAt(state.NextResetAt),
 		},
 	})
 }
 
+func livesParamsFromQuery(c *echo.Context, userID string) repositories.DeductLifeParams {
+	q := c.Request().URL.Query()
+	contextValue := strings.ToLower(strings.TrimSpace(q.Get("context")))
+	if contextValue == "" {
+		contextValue = repositories.LivesContextGlobal
+	}
+	return repositories.DeductLifeParams{
+		UserID:        userID,
+		Context:       contextValue,
+		LessonID:      strings.TrimSpace(q.Get("lesson_id")),
+		CourseID:      strings.TrimSpace(q.Get("course_id")),
+		ClassroomID:   strings.TrimSpace(q.Get("classroom_id")),
+		TeacherGameID: strings.TrimSpace(q.Get("teacher_game_id")),
+	}
+}
+
+func formatNextResetAt(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return t.Format(time.RFC3339)
+}
+
 type deductLifeRequest struct {
-	Context  string `json:"context"`
-	LessonID string `json:"lesson_id"`
-	CourseID string `json:"course_id"`
+	Context       string `json:"context"`
+	LessonID      string `json:"lesson_id"`
+	CourseID      string `json:"course_id"`
+	ClassroomID   string `json:"classroom_id"`
+	TeacherGameID string `json:"teacher_game_id"`
 }
 
 // DeductLife maneja POST /api/v1/gamification/lives/deduct
@@ -89,42 +124,31 @@ func (r *LivesRouter) DeductLife(c *echo.Context) error {
 		return response.Fail(c, http.StatusBadRequest, "Contexto de juego inválido.")
 	}
 
-	stats, err := r.statsRepo.DeductUserLife(c.Request().Context(), repositories.DeductLifeParams{
-		UserID:   userID,
-		Context:  contextValue,
-		LessonID: strings.TrimSpace(payload.LessonID),
-		CourseID: strings.TrimSpace(payload.CourseID),
-	})
+	deductParams := repositories.DeductLifeParams{
+		UserID:        userID,
+		Context:       contextValue,
+		LessonID:      strings.TrimSpace(payload.LessonID),
+		CourseID:      strings.TrimSpace(payload.CourseID),
+		ClassroomID:   strings.TrimSpace(payload.ClassroomID),
+		TeacherGameID: strings.TrimSpace(payload.TeacherGameID),
+	}
+	stats, err := r.statsRepo.DeductUserLife(c.Request().Context(), deductParams)
 	if err != nil {
 		return response.Error(c, http.StatusInternalServerError, "No se pudo actualizar la vida.", err)
 	}
 
-	return c.JSON(http.StatusOK, map[string]any{
-		"success": true,
-		"data": map[string]any{
-			"lives_remaining": stats.LivesRemaining,
-			"max_lives":       stats.MaxLives,
-		},
-	})
-}
-
-// RefillLives maneja POST /api/v1/gamification/lives/refill
-func (r *LivesRouter) RefillLives(c *echo.Context) error {
-	userID, _ := c.Get("user_id").(string)
-	if userID == "" {
-		return response.Fail(c, http.StatusUnauthorized, "Sesión no válida.")
+	data := map[string]any{
+		"lives_remaining": stats.LivesRemaining,
+		"max_lives":       stats.MaxLives,
 	}
-
-	stats, err := r.statsRepo.RefillUserLives(c.Request().Context(), userID)
-	if err != nil {
-		return response.Error(c, http.StatusInternalServerError, "No se pudieron recargar las vidas.", err)
+	if state, stateErr := r.statsRepo.GetLivesState(c.Request().Context(), deductParams); stateErr == nil {
+		data["can_play"] = state.CanPlay
+		data["deducts_lives"] = state.DeductsLives
+		data["next_reset_at"] = formatNextResetAt(state.NextResetAt)
 	}
 
 	return c.JSON(http.StatusOK, map[string]any{
 		"success": true,
-		"data": map[string]any{
-			"lives_remaining": stats.LivesRemaining,
-			"max_lives":       stats.MaxLives,
-		},
+		"data":    data,
 	})
 }

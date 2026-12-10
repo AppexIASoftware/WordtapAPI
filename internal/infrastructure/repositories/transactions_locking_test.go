@@ -202,7 +202,243 @@ func TestUserStatsTransactionsAndLocking(t *testing.T) {
 		}
 	})
 
-	t.Run("RefillUserLives locks inside transaction and resets lives", func(t *testing.T) {
+	t.Run("DeductUserLife skips deduction for current monthly entitlement", func(t *testing.T) {
+		today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+		state := &mockDBState{
+			onQuery: func(q string, _ []driver.Value) (queryResponse, bool) {
+				switch {
+				case strings.Contains(q, "`user_learning_stats`"):
+					return queryResponse{
+						columns: []string{"user_id", "lives_remaining", "max_lives", "last_life_lost_at", "lives_reset_date"},
+						rows:    [][]driver.Value{{"user-1", int64(5), int64(5), now, today}},
+					}, true
+				case strings.Contains(q, "`subscriptions`"):
+					return queryResponse{columns: []string{"count"}, rows: [][]driver.Value{{int64(0)}}}, true
+				case strings.Contains(q, "`user_entitlements`"):
+					return queryResponse{columns: []string{"count"}, rows: [][]driver.Value{{int64(1)}}}, true
+				}
+				return queryResponse{}, false
+			},
+		}
+		repo := &MySQLUserRepository{db: newLockingTestGormDB(t, state)}
+
+		stats, err := repo.DeductUserLife(context.Background(), domainRepo.DeductLifeParams{UserID: "user-1", Context: domainRepo.LivesContextGlobal})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if stats.LivesRemaining != 5 {
+			t.Fatalf("expected exempt deduction to keep 5 lives, got %d", stats.LivesRemaining)
+		}
+	})
+
+	t.Run("DeductUserLife skips deduction for product-linked course entitlement", func(t *testing.T) {
+		today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+		state := &mockDBState{
+			onQuery: func(q string, _ []driver.Value) (queryResponse, bool) {
+				switch {
+				case strings.Contains(q, "`user_learning_stats`"):
+					return queryResponse{
+						columns: []string{"user_id", "lives_remaining", "max_lives", "last_life_lost_at", "lives_reset_date"},
+						rows:    [][]driver.Value{{"user-1", int64(5), int64(5), now, today}},
+					}, true
+				case strings.Contains(q, "`subscriptions`"):
+					return queryResponse{columns: []string{"count"}, rows: [][]driver.Value{{int64(0)}}}, true
+				case strings.Contains(q, "`user_entitlements`"):
+					return queryResponse{columns: []string{"count"}, rows: [][]driver.Value{{int64(1)}}}, true
+				}
+				return queryResponse{}, false
+			},
+		}
+		repo := &MySQLUserRepository{db: newLockingTestGormDB(t, state)}
+
+		stats, err := repo.DeductUserLife(context.Background(), domainRepo.DeductLifeParams{UserID: "user-1", Context: domainRepo.LivesContextCourse, CourseID: "course-1"})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if stats.LivesRemaining != 5 {
+			t.Fatalf("expected exempt deduction to keep 5 lives, got %d", stats.LivesRemaining)
+		}
+	})
+
+	t.Run("DeductUserLife skips deduction for standalone classroom game", func(t *testing.T) {
+		today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+		state := &mockDBState{
+			onQuery: func(q string, _ []driver.Value) (queryResponse, bool) {
+				switch {
+				case strings.Contains(q, "`user_learning_stats`"):
+					return queryResponse{
+						columns: []string{"user_id", "lives_remaining", "max_lives", "last_life_lost_at", "lives_reset_date"},
+						rows:    [][]driver.Value{{"user-1", int64(5), int64(5), now, today}},
+					}, true
+				case strings.Contains(q, "`subscriptions`"):
+					return queryResponse{columns: []string{"count"}, rows: [][]driver.Value{{int64(0)}}}, true
+				case strings.Contains(q, "`user_entitlements`"):
+					if strings.Contains(q, "entitlement_type") {
+						return queryResponse{columns: []string{"count"}, rows: [][]driver.Value{{int64(0)}}}, true
+					}
+					return queryResponse{columns: []string{"count"}, rows: [][]driver.Value{{int64(1)}}}, true
+				case strings.Contains(q, "`classroom_enrollments`"):
+					return queryResponse{columns: []string{"count"}, rows: [][]driver.Value{{int64(1)}}}, true
+				case strings.Contains(q, "`classrooms`"):
+					return queryResponse{
+						columns: []string{"id", "teacher_id", "course_id", "is_active"},
+						rows:    [][]driver.Value{{"classroom-1", "teacher-1", "course-1", true}},
+					}, true
+				case strings.Contains(q, "`teacher_games`"):
+					return queryResponse{
+						columns: []string{"id", "teacher_id", "course_id", "audience_scope", "assigned_classroom_ids"},
+						rows:    [][]driver.Value{{"game-1", "teacher-1", nil, "selected_classrooms", `["classroom-1"]`}},
+					}, true
+				}
+				return queryResponse{}, false
+			},
+		}
+		repo := &MySQLUserRepository{db: newLockingTestGormDB(t, state)}
+
+		stats, err := repo.DeductUserLife(context.Background(), domainRepo.DeductLifeParams{
+			UserID:        "user-1",
+			Context:       domainRepo.LivesContextClassroom,
+			ClassroomID:   "classroom-1",
+			TeacherGameID: "game-1",
+		})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if stats.LivesRemaining != 5 {
+			t.Fatalf("expected exempt deduction to keep 5 lives, got %d", stats.LivesRemaining)
+		}
+	})
+
+	t.Run("DeductUserLife skips deduction for assigned multi-course classroom with purchase", func(t *testing.T) {
+		today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+		state := &mockDBState{
+			onQuery: func(q string, _ []driver.Value) (queryResponse, bool) {
+				switch {
+				case strings.Contains(q, "`user_learning_stats`"):
+					return queryResponse{
+						columns: []string{"user_id", "lives_remaining", "max_lives", "last_life_lost_at", "lives_reset_date"},
+						rows:    [][]driver.Value{{"user-1", int64(5), int64(5), now, today}},
+					}, true
+				case strings.Contains(q, "`subscriptions`"):
+					return queryResponse{columns: []string{"count"}, rows: [][]driver.Value{{int64(0)}}}, true
+				case strings.Contains(q, "`user_entitlements`"):
+					if strings.Contains(q, "entitlement_type") {
+						return queryResponse{columns: []string{"count"}, rows: [][]driver.Value{{int64(0)}}}, true
+					}
+					return queryResponse{columns: []string{"count"}, rows: [][]driver.Value{{int64(1)}}}, true
+				case strings.Contains(q, "`classroom_enrollments`"):
+					return queryResponse{columns: []string{"count"}, rows: [][]driver.Value{{int64(1)}}}, true
+				case strings.Contains(q, "`classrooms`"):
+					return queryResponse{
+						columns: []string{"id", "teacher_id", "course_id", "assigned_courses", "is_active"},
+						rows:    [][]driver.Value{{"classroom-1", "teacher-1", nil, "course-9,course-1", true}},
+					}, true
+				}
+				return queryResponse{}, false
+			},
+		}
+		repo := &MySQLUserRepository{db: newLockingTestGormDB(t, state)}
+
+		stats, err := repo.DeductUserLife(context.Background(), domainRepo.DeductLifeParams{
+			UserID:      "user-1",
+			Context:     domainRepo.LivesContextClassroom,
+			ClassroomID: "classroom-1",
+			CourseID:    "course-1",
+		})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if stats.LivesRemaining != 5 {
+			t.Fatalf("expected exempt deduction to keep 5 lives, got %d", stats.LivesRemaining)
+		}
+	})
+
+	t.Run("DeductUserLife charges enrolled student without purchased classroom course", func(t *testing.T) {
+		today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+		state := &mockDBState{
+			onQuery: func(q string, _ []driver.Value) (queryResponse, bool) {
+				switch {
+				case strings.Contains(q, "`user_learning_stats`"):
+					return queryResponse{
+						columns: []string{"user_id", "lives_remaining", "max_lives", "last_life_lost_at", "lives_reset_date"},
+						rows:    [][]driver.Value{{"user-1", int64(5), int64(5), now, today}},
+					}, true
+				case strings.Contains(q, "`subscriptions`"):
+					return queryResponse{columns: []string{"count"}, rows: [][]driver.Value{{int64(0)}}}, true
+				case strings.Contains(q, "`user_entitlements`"):
+					return queryResponse{columns: []string{"count"}, rows: [][]driver.Value{{int64(0)}}}, true
+				case strings.Contains(q, "`classroom_enrollments`"):
+					return queryResponse{columns: []string{"count"}, rows: [][]driver.Value{{int64(1)}}}, true
+				case strings.Contains(q, "`classrooms`"):
+					return queryResponse{
+						columns: []string{"id", "teacher_id", "course_id", "assigned_courses", "is_active"},
+						rows:    [][]driver.Value{{"classroom-1", "teacher-1", nil, "course-9,course-1", true}},
+					}, true
+				}
+				return queryResponse{}, false
+			},
+		}
+		repo := &MySQLUserRepository{db: newLockingTestGormDB(t, state)}
+
+		stats, err := repo.DeductUserLife(context.Background(), domainRepo.DeductLifeParams{
+			UserID:      "user-1",
+			Context:     domainRepo.LivesContextClassroom,
+			ClassroomID: "classroom-1",
+			CourseID:    "course-1",
+		})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if stats.LivesRemaining != 4 {
+			t.Fatalf("expected metered deduction to leave 4 lives, got %d", stats.LivesRemaining)
+		}
+	})
+
+	t.Run("DeductUserLife charges classroom game for subscriber without purchased classroom course", func(t *testing.T) {
+		today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+		state := &mockDBState{
+			onQuery: func(q string, _ []driver.Value) (queryResponse, bool) {
+				switch {
+				case strings.Contains(q, "`user_learning_stats`"):
+					return queryResponse{
+						columns: []string{"user_id", "lives_remaining", "max_lives", "last_life_lost_at", "lives_reset_date"},
+						rows:    [][]driver.Value{{"user-1", int64(5), int64(5), now, today}},
+					}, true
+				case strings.Contains(q, "`subscriptions`"):
+					return queryResponse{columns: []string{"count"}, rows: [][]driver.Value{{int64(1)}}}, true
+				case strings.Contains(q, "`user_entitlements`"):
+					if strings.Contains(q, "entitlement_type") {
+						return queryResponse{columns: []string{"count"}, rows: [][]driver.Value{{int64(1)}}}, true
+					}
+					return queryResponse{columns: []string{"count"}, rows: [][]driver.Value{{int64(0)}}}, true
+				case strings.Contains(q, "`classroom_enrollments`"):
+					return queryResponse{columns: []string{"count"}, rows: [][]driver.Value{{int64(1)}}}, true
+				case strings.Contains(q, "`classrooms`"):
+					return queryResponse{
+						columns: []string{"id", "teacher_id", "course_id", "assigned_courses", "is_active"},
+						rows:    [][]driver.Value{{"classroom-1", "teacher-1", nil, "course-9,course-1", true}},
+					}, true
+				}
+				return queryResponse{}, false
+			},
+		}
+		repo := &MySQLUserRepository{db: newLockingTestGormDB(t, state)}
+
+		stats, err := repo.DeductUserLife(context.Background(), domainRepo.DeductLifeParams{
+			UserID:      "user-1",
+			Context:     domainRepo.LivesContextClassroom,
+			ClassroomID: "classroom-1",
+			CourseID:    "course-1",
+		})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if stats.LivesRemaining != 4 {
+			t.Fatalf("expected classroom deduction despite subscription, got %d lives", stats.LivesRemaining)
+		}
+	})
+
+	t.Run("GetLivesState locks and returns decision without resetting partial balance", func(t *testing.T) {
 		state := &mockDBState{
 			onQuery: func(q string, _ []driver.Value) (queryResponse, bool) {
 				if strings.Contains(q, "`user_learning_stats`") {
@@ -216,12 +452,18 @@ func TestUserStatsTransactionsAndLocking(t *testing.T) {
 		}
 		repo := &MySQLUserRepository{db: newLockingTestGormDB(t, state)}
 
-		stats, err := repo.RefillUserLives(context.Background(), "user-1")
+		livesState, err := repo.GetLivesState(context.Background(), domainRepo.DeductLifeParams{UserID: "user-1", Context: domainRepo.LivesContextGlobal})
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		if stats.LivesRemaining != 5 || stats.LastLifeLostAt != nil {
-			t.Fatalf("expected refilled lives=5 and nil LastLifeLostAt, got %+v", stats)
+		if livesState.Stats == nil || livesState.Stats.LivesRemaining != 1 {
+			t.Fatalf("expected partial balance kept at 1 life, got %+v", livesState.Stats)
+		}
+		if !livesState.CanPlay || !livesState.DeductsLives {
+			t.Fatalf("expected global metered decision, got %+v", livesState)
+		}
+		if !livesState.NextResetAt.IsZero() {
+			t.Fatalf("expected no pending reset for partial balance, got %v", livesState.NextResetAt)
 		}
 		if !hasQueryContaining(state.queries, "FOR UPDATE") || !hasPrefixEvent(state.events, "COMMIT") {
 			t.Fatalf("expected FOR UPDATE and COMMIT, events=%v", state.events)
