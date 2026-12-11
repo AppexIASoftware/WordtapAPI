@@ -2,6 +2,7 @@ package repositories
 
 import (
 	"context"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -153,4 +154,44 @@ func (r *MySQLCourseRepository) Update(ctx context.Context, course *entities.Cou
 // Delete removes a course by its ID.
 func (r *MySQLCourseRepository) Delete(ctx context.Context, id string) error {
 	return r.db.WithContext(ctx).Where("id = ?", id).Delete(&entities.Course{}).Error
+}
+
+// catalogSortStep is the gap between catalog positions so a course can be
+// inserted between two neighbours without renumbering the whole group.
+const catalogSortStep = 10
+
+// NextSortOrder returns the next free catalog position within the scope.
+func (r *MySQLCourseRepository) NextSortOrder(ctx context.Context, ownerType entities.OwnerType, accessTier entities.AccessTier, authorID string) (int, error) {
+	query := r.db.WithContext(ctx).
+		Model(&entities.Course{}).
+		Where("owner_type = ? AND access_tier = ?", ownerType, accessTier)
+	if ownerType == entities.OwnerTypeTeacher && authorID != "" {
+		query = query.Where("created_by = ?", authorID)
+	}
+	var maxOrder int
+	if err := query.Select("COALESCE(MAX(sort_order), 0)").Scan(&maxOrder).Error; err != nil {
+		return 0, err
+	}
+	return maxOrder + catalogSortStep, nil
+}
+
+// UpdateSortOrders atomically persists a batch of catalog positions.
+func (r *MySQLCourseRepository) UpdateSortOrders(ctx context.Context, updates []domainRepo.CourseSortOrderUpdate) error {
+	if len(updates) == 0 {
+		return nil
+	}
+	now := time.Now()
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		for _, update := range updates {
+			if err := tx.Model(&entities.Course{}).
+				Where("id = ?", update.ID).
+				Updates(map[string]any{
+					"sort_order": update.SortOrder,
+					"updated_at": now,
+				}).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }

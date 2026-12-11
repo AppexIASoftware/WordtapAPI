@@ -149,6 +149,7 @@ func NewServer(db *gorm.DB) (*Server, error) {
 	deleteGlobalGameHandler := gameCmd.NewDeleteGlobalGameHandler(teacherGameRepo)
 	createCourseHandler := courseCmd.NewCreateCourseHandler(courseRepo, settingRepo)
 	updateCourseHandler := courseCmd.NewUpdateCourseHandler(courseRepo, courseReviewRepo).WithSettingRepo(settingRepo)
+	reorderCoursesHandler := courseCmd.NewReorderCoursesHandler(courseRepo)
 	deleteCourseHandler := courseCmd.NewDeleteCourseHandler(courseRepo)
 	submitCourseReviewHandler := courseCmd.NewSubmitCourseReviewHandler(courseRepo, courseReviewRepo)
 	withdrawCourseReviewHandler := courseCmd.NewWithdrawCourseReviewHandler(courseReviewRepo)
@@ -228,7 +229,7 @@ func NewServer(db *gorm.DB) (*Server, error) {
 		listPublishedCoursesHandler,
 		listAdminCoursesHandler,
 		getCourseDetailHandler,
-	).WithContentPolicy(contentPolicy)
+	).WithContentPolicy(contentPolicy).WithReorderCoursesHandler(reorderCoursesHandler)
 	teacherAppRouter := teacher_application.NewTeacherApplicationRouter(
 		applyTeacherHandler,
 		reviewApplicationHandler,

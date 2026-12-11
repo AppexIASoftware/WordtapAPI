@@ -15,6 +15,7 @@ import (
 	courseCmd "github.com/AppexIASoftware/WordtapAPI/internal/application/features/course/commands"
 	courseQuery "github.com/AppexIASoftware/WordtapAPI/internal/application/features/course/queries"
 	"github.com/AppexIASoftware/WordtapAPI/internal/domain/entities"
+	"github.com/AppexIASoftware/WordtapAPI/internal/domain/repositories"
 	"github.com/AppexIASoftware/WordtapAPI/internal/infrastructure/security"
 	restMiddleware "github.com/AppexIASoftware/WordtapAPI/internal/interface/api/rest/middleware"
 	"github.com/AppexIASoftware/WordtapAPI/internal/interface/api/rest/routes/course"
@@ -169,6 +170,33 @@ func (m *mockCourseRepository) FindAllByStatus(_ context.Context, status entitie
 		}
 	}
 	return result, nil
+}
+
+func (m *mockCourseRepository) NextSortOrder(_ context.Context, ownerType entities.OwnerType, accessTier entities.AccessTier, authorID string) (int, error) {
+	maxOrder := 0
+	for _, c := range m.courses {
+		if c.OwnerType != ownerType || c.AccessTier != accessTier {
+			continue
+		}
+		if ownerType == entities.OwnerTypeTeacher && authorID != "" && (c.CreatedBy == nil || *c.CreatedBy != authorID) {
+			continue
+		}
+		if c.SortOrder > maxOrder {
+			maxOrder = c.SortOrder
+		}
+	}
+	return maxOrder + 10, nil
+}
+
+func (m *mockCourseRepository) UpdateSortOrders(_ context.Context, updates []repositories.CourseSortOrderUpdate) error {
+	for _, update := range updates {
+		for i := range m.courses {
+			if m.courses[i].ID == update.ID {
+				m.courses[i].SortOrder = update.SortOrder
+			}
+		}
+	}
+	return nil
 }
 
 func (m *mockCourseRepository) FindByID(ctx context.Context, id string) (*entities.Course, error) {

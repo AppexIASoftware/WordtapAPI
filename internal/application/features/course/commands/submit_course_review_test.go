@@ -7,6 +7,7 @@ import (
 
 	"github.com/AppexIASoftware/WordtapAPI/internal/application/features/course/commands"
 	"github.com/AppexIASoftware/WordtapAPI/internal/domain/entities"
+	"github.com/AppexIASoftware/WordtapAPI/internal/domain/repositories"
 )
 
 type reviewCourseRepo struct {
@@ -82,6 +83,13 @@ func (r *submissionCourseRepo) FindAllByStatus(_ context.Context, status entitie
 func (r *submissionCourseRepo) Update(context.Context, *entities.Course) error { return nil }
 func (r *submissionCourseRepo) Delete(context.Context, string) error           { return nil }
 
+func (r *submissionCourseRepo) NextSortOrder(_ context.Context, _ entities.OwnerType, _ entities.AccessTier, _ string) (int, error) {
+	return 10, nil
+}
+func (r *submissionCourseRepo) UpdateSortOrders(_ context.Context, _ []repositories.CourseSortOrderUpdate) error {
+	return nil
+}
+
 func TestSubmitCourseReviewPersistsPendingRequest(t *testing.T) {
 	author := "teacher-1"
 	changeSummary := "Added 10 key phrases and corrected lesson 1 pronunciation"
@@ -129,10 +137,10 @@ func TestReviewCourseRequiresPendingRequestAndPersistsDecision(t *testing.T) {
 	repo := &reviewCourseRepo{request: req}
 	handler := commands.NewReviewCourseHandler(repo)
 	result, err := handler.Handle(context.Background(), commands.ReviewCourseCommand{
-		ReviewID:      req.ID,
-		ReviewerID:    mod,
-		ReviewerRole:  entities.RoleModerator,
-		Status:        entities.CourseReviewStatusApproved,
+		ReviewID:     req.ID,
+		ReviewerID:   mod,
+		ReviewerRole: entities.RoleModerator,
+		Status:       entities.CourseReviewStatusApproved,
 	})
 	if err != nil {
 		t.Fatal(err)

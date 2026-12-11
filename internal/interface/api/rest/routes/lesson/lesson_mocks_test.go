@@ -11,6 +11,7 @@ import (
 	lessonQuery "github.com/AppexIASoftware/WordtapAPI/internal/application/features/lesson/queries"
 	"github.com/AppexIASoftware/WordtapAPI/internal/domain/apperrors"
 	"github.com/AppexIASoftware/WordtapAPI/internal/domain/entities"
+	"github.com/AppexIASoftware/WordtapAPI/internal/domain/repositories"
 	"github.com/AppexIASoftware/WordtapAPI/internal/infrastructure/security"
 	restMiddleware "github.com/AppexIASoftware/WordtapAPI/internal/interface/api/rest/middleware"
 	"github.com/AppexIASoftware/WordtapAPI/internal/interface/api/rest/routes/lesson"
@@ -143,6 +144,13 @@ func (m *mockCourseRepoForLesson) FindByID(ctx context.Context, id string) (*ent
 }
 func (m *mockCourseRepoForLesson) Update(context.Context, *entities.Course) error { return nil }
 func (m *mockCourseRepoForLesson) Delete(context.Context, string) error           { return nil }
+
+func (m *mockCourseRepoForLesson) NextSortOrder(_ context.Context, _ entities.OwnerType, _ entities.AccessTier, _ string) (int, error) {
+	return 10, nil
+}
+func (m *mockCourseRepoForLesson) UpdateSortOrders(_ context.Context, _ []repositories.CourseSortOrderUpdate) error {
+	return nil
+}
 
 func setupLessonTestServer() (*echo.Echo, *security.JWTService, *mockLessonRepository, *mockCourseRepoForLesson) {
 	e := echo.New()

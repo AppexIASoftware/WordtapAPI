@@ -121,6 +121,15 @@ func (h *CreateCourseHandler) Handle(ctx context.Context, cmd CreateCourseComman
 		}
 	}
 
+	authorScope := ""
+	if ownerType == entities.OwnerTypeTeacher {
+		authorScope = cmd.AuthorID
+	}
+	nextSortOrder, err := h.courseRepo.NextSortOrder(ctx, ownerType, accessTier, authorScope)
+	if err != nil {
+		return nil, fmt.Errorf("failed to resolve catalog position: %w", err)
+	}
+
 	course := &entities.Course{
 		ID:            uuid.NewString(),
 		Title:         title,
@@ -132,7 +141,7 @@ func (h *CreateCourseHandler) Handle(ctx context.Context, cmd CreateCourseComman
 		Level:         level,
 		Status:        entities.ContentStatusDraft,
 		OwnerType:     ownerType,
-		SortOrder:     0,
+		SortOrder:     nextSortOrder,
 		CoverImageURL: cmd.CoverImageURL,
 		CategoryID:    cmd.CategoryID,
 		SourceLang:    sourceLang,

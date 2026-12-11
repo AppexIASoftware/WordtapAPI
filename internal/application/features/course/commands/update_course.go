@@ -25,6 +25,7 @@ type UpdateCourseCommand struct {
 	AccessTier    *entities.AccessTier
 	PriceCents    *int
 	Status        *entities.ContentStatus
+	SortOrder     *int
 	ChangeSummary *string
 	RequesterID   string
 	RequesterRole entities.UserRole
@@ -79,6 +80,37 @@ func (h *UpdateCourseHandler) Handle(ctx context.Context, cmd UpdateCourseComman
 	if course.Status == entities.ContentStatusInReview {
 		return nil, apperrors.New("No puedes editar un curso mientras está en revisión.")
 	}
+
+	var changed []string
+
+	// Catalog position is curation metadata, not course content: it never
+	// counts as a content change (so it cannot bounce a published course
+	// back to review) and only administrators may set it. Within the
+	// platform catalog the number must be free inside the access-tier group.
+	if cmd.SortOrder != nil {
+		if *cmd.SortOrder < 0 {
+			return nil, apperrors.New("El orden no puede ser negativo.")
+		}
+		if cmd.RequesterRole != entities.RoleAdmin {
+			return nil, apperrors.New("Solo un administrador puede cambiar el orden del catálogo.")
+		}
+		if *cmd.SortOrder != course.SortOrder {
+			if courseAccess.EffectiveOwnerType(course) == entities.OwnerTypePlatform {
+				siblings, err := h.courseRepo.FindAll(ctx)
+				if err != nil {
+					return nil, fmt.Errorf("course catalog lookup failed: %w", err)
+				}
+				for _, sibling := range siblings {
+					if sibling.ID != course.ID && sibling.OwnerType == entities.OwnerTypePlatform &&
+						sibling.AccessTier == course.AccessTier && sibling.SortOrder == *cmd.SortOrder {
+						return nil, apperrors.New(fmt.Sprintf("El orden %d ya lo ocupa \"%s\". Elegí un número libre.", *cmd.SortOrder, sibling.Title))
+					}
+				}
+			}
+			changed = append(changed, fmt.Sprintf("Orden en la app: '%d' -> '%d'", course.SortOrder, *cmd.SortOrder))
+			course.SortOrder = *cmd.SortOrder
+		}
+	}
 	if courseAccess.EffectiveOwnerType(course) == entities.OwnerTypeTeacher && hasContentChanges {
 		tier, price := course.AccessTier, course.PriceCents
 		if cmd.AccessTier != nil {
@@ -91,8 +123,6 @@ func (h *UpdateCourseHandler) Handle(ctx context.Context, cmd UpdateCourseComman
 			return nil, err
 		}
 	}
-
-	var changed []string
 
 	// Apply field updates and track changes
 	if cmd.Title != nil {

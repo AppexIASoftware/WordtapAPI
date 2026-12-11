@@ -6,6 +6,7 @@ import (
 
 	"github.com/AppexIASoftware/WordtapAPI/internal/application/features/course/commands"
 	"github.com/AppexIASoftware/WordtapAPI/internal/domain/entities"
+	"github.com/AppexIASoftware/WordtapAPI/internal/domain/repositories"
 )
 
 type mockCourseRepo struct {
@@ -52,6 +53,14 @@ func (m *mockCourseRepo) Update(ctx context.Context, course *entities.Course) er
 }
 
 func (m *mockCourseRepo) Delete(ctx context.Context, id string) error {
+	return nil
+}
+
+func (m *mockCourseRepo) NextSortOrder(_ context.Context, _ entities.OwnerType, _ entities.AccessTier, _ string) (int, error) {
+	return 10, nil
+}
+
+func (m *mockCourseRepo) UpdateSortOrders(_ context.Context, _ []repositories.CourseSortOrderUpdate) error {
 	return nil
 }
 

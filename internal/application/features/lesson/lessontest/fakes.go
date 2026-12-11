@@ -9,6 +9,7 @@ import (
 	lessonCmd "github.com/AppexIASoftware/WordtapAPI/internal/application/features/lesson/commands"
 	lessonQuery "github.com/AppexIASoftware/WordtapAPI/internal/application/features/lesson/queries"
 	"github.com/AppexIASoftware/WordtapAPI/internal/domain/entities"
+	"github.com/AppexIASoftware/WordtapAPI/internal/domain/repositories"
 )
 
 func StrPtr(value string) *string { return &value }
@@ -65,6 +66,13 @@ func (f *FakeCourseRepo) FindByID(_ context.Context, id string) (*entities.Cours
 }
 func (f *FakeCourseRepo) Update(context.Context, *entities.Course) error { return nil }
 func (f *FakeCourseRepo) Delete(context.Context, string) error           { return nil }
+
+func (f *FakeCourseRepo) NextSortOrder(_ context.Context, _ entities.OwnerType, _ entities.AccessTier, _ string) (int, error) {
+	return 10, nil
+}
+func (f *FakeCourseRepo) UpdateSortOrders(_ context.Context, _ []repositories.CourseSortOrderUpdate) error {
+	return nil
+}
 
 type FakeGameRepo struct {
 	Games map[string]*entities.TeacherGame
