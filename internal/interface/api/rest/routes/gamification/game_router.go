@@ -13,6 +13,7 @@ import (
 )
 
 type GameRouter struct {
+	reorderHandler          *commands.ReorderTeacherGamesHandler
 	createHandler           *commands.CreateTeacherGameHandler
 	updateHandler           *commands.UpdateTeacherGameHandler
 	deleteHandler           *commands.DeleteTeacherGameHandler
@@ -51,6 +52,12 @@ func NewGameRouter(
 	}
 }
 
+// WithReorderHandler enables the bulk reorder routes when set.
+func (r *GameRouter) WithReorderHandler(handler *commands.ReorderTeacherGamesHandler) *GameRouter {
+	r.reorderHandler = handler
+	return r
+}
+
 func (r *GameRouter) RegisterRoutes(
 	v1 *echo.Group,
 	authRequired echo.MiddlewareFunc,
@@ -63,6 +70,9 @@ func (r *GameRouter) RegisterRoutes(
 	// Admin global games management (platform-wide activities only)
 	v1.GET("/admin/games", r.ListAdminGames, authRequired, adminOnly)
 	v1.POST("/admin/games", r.CreateAdminGame, authRequired, adminOnly)
+	if r.reorderHandler != nil {
+		v1.POST("/admin/games/reorder", r.ReorderGames, authRequired, adminOnly)
+	}
 	v1.PUT("/admin/games/:id", r.UpdateAdminGame, authRequired, adminOnly)
 	v1.DELETE("/admin/games/:id", r.DeleteAdminGame, authRequired, adminOnly)
 
@@ -70,6 +80,9 @@ func (r *GameRouter) RegisterRoutes(
 	group.Use(authRequired, instructorOrAdmin)
 
 	group.POST("", r.CreateGame)
+	if r.reorderHandler != nil {
+		group.POST("/reorder", r.ReorderGames)
+	}
 	group.GET("", r.ListGames)
 	group.GET("/global", r.ListGlobalGames)
 	group.GET("/:id", r.GetGameDetail)
@@ -117,6 +130,41 @@ type UpdateGameRequest struct {
 	AudienceScope         *string   `json:"audience_scope"`
 	AssignedCourseIDs     *[]string `json:"assigned_course_ids"`
 	AssignedClassroomIDs  *[]string `json:"assigned_classroom_ids"`
+}
+
+type ReorderGamesRequest struct {
+	Items []commands.ReorderTeacherGameItem `json:"items"`
+}
+
+func (r *GameRouter) ReorderGames(c *echo.Context) error {
+	if r.reorderHandler == nil {
+		return response.Fail(c, http.StatusInternalServerError, "No se pudo reordenar el catálogo de juegos.")
+	}
+	userID, ok := c.Get("user_id").(string)
+	if !ok || userID == "" {
+		return response.Fail(c, http.StatusUnauthorized, "Sesión no válida.")
+	}
+	roleStr, _ := c.Get("user_role").(string)
+	role := entities.UserRole(strings.ToLower(strings.TrimSpace(roleStr)))
+
+	var req ReorderGamesRequest
+	if err := c.Bind(&req); err != nil {
+		return response.Error(c, http.StatusBadRequest, "Los datos enviados no son válidos.", err)
+	}
+
+	updated, err := r.reorderHandler.Handle(c.Request().Context(), commands.ReorderTeacherGamesCommand{
+		Items:         req.Items,
+		RequesterID:   userID,
+		RequesterRole: role,
+	})
+	if err != nil {
+		return response.Error(c, http.StatusBadRequest, "No se pudo reordenar el catálogo de juegos.", err)
+	}
+
+	return c.JSON(http.StatusOK, map[string]any{
+		"success": true,
+		"data":    map[string]any{"status": "reordered", "updated": updated},
+	})
 }
 
 func (r *GameRouter) CreateGame(c *echo.Context) error {

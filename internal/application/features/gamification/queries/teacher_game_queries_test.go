@@ -6,6 +6,7 @@ import (
 
 	"github.com/AppexIASoftware/WordtapAPI/internal/application/features/gamification/queries"
 	"github.com/AppexIASoftware/WordtapAPI/internal/domain/entities"
+	"github.com/AppexIASoftware/WordtapAPI/internal/domain/repositories"
 )
 
 type mockQueryGameRepo struct {
@@ -73,6 +74,21 @@ func (m *mockQueryGameRepo) Delete(ctx context.Context, id string) error {
 
 func (m *mockQueryGameRepo) CountLessonUsage(ctx context.Context, gameID string) (int, error) {
 	return 0, nil
+}
+
+func (m *mockQueryGameRepo) NextSortOrder(_ context.Context, _ entities.AccessTier, _ string, _ bool, _ bool) (int, error) {
+	return 10, nil
+}
+
+func (m *mockQueryGameRepo) UpdateSortOrders(_ context.Context, updates []repositories.TeacherGameSortOrderUpdate) error {
+	for _, update := range updates {
+		for i := range m.games {
+			if m.games[i].ID == update.ID {
+				m.games[i].SortOrder = update.SortOrder
+			}
+		}
+	}
+	return nil
 }
 
 func TestTeacherGameQueries(t *testing.T) {

@@ -6,6 +6,7 @@ import (
 
 	"github.com/AppexIASoftware/WordtapAPI/internal/application/features/gamification/commands"
 	"github.com/AppexIASoftware/WordtapAPI/internal/domain/entities"
+	"github.com/AppexIASoftware/WordtapAPI/internal/domain/repositories"
 )
 
 type mockTeacherGameRepo struct {
@@ -82,6 +83,39 @@ func (m *mockTeacherGameRepo) Update(ctx context.Context, g *entities.TeacherGam
 			m.games[i] = *g
 			m.updated = true
 			return nil
+		}
+	}
+	return nil
+}
+
+func (m *mockTeacherGameRepo) NextSortOrder(_ context.Context, accessTier entities.AccessTier, teacherID string, isGlobal, isStandalone bool) (int, error) {
+	maxOrder := 0
+	for _, g := range m.games {
+		if g.AccessTier != accessTier {
+			continue
+		}
+		if isGlobal && !g.IsGlobal {
+			continue
+		}
+		if !isGlobal && teacherID != "" && g.TeacherID != teacherID {
+			continue
+		}
+		if !isGlobal && g.IsPublishedStandalone != isStandalone {
+			continue
+		}
+		if g.SortOrder > maxOrder {
+			maxOrder = g.SortOrder
+		}
+	}
+	return maxOrder + 10, nil
+}
+
+func (m *mockTeacherGameRepo) UpdateSortOrders(_ context.Context, updates []repositories.TeacherGameSortOrderUpdate) error {
+	for _, update := range updates {
+		for i := range m.games {
+			if m.games[i].ID == update.ID {
+				m.games[i].SortOrder = update.SortOrder
+			}
 		}
 	}
 	return nil

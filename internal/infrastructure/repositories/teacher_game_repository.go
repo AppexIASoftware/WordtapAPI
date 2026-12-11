@@ -3,6 +3,7 @@ package repositories
 import (
 	"context"
 	"errors"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -41,14 +42,14 @@ func (r *MySQLTeacherGameRepository) FindByID(ctx context.Context, id string) (*
 	return &game, nil
 }
 
-// FindByTeacher lists games created by a teacher in chronological order.
+// FindByTeacher lists a teacher's games in catalog order.
 func (r *MySQLTeacherGameRepository) FindByTeacher(ctx context.Context, teacherID string) ([]entities.TeacherGame, error) {
 	games := make([]entities.TeacherGame, 0)
 	err := r.db.WithContext(ctx).
 		Where("teacher_id = ?", teacherID).
 		Preload("Course").
 		Preload("Category").
-		Order("created_at DESC").
+		Order(accessTierOrder("access_tier") + ", sort_order ASC, created_at ASC").
 		Find(&games).Error
 	if err != nil {
 		return nil, err
@@ -67,7 +68,7 @@ func (r *MySQLTeacherGameRepository) FindGlobal(ctx context.Context) ([]entities
 		Where("NOT (source_type = ? AND source_id IS NOT NULL AND source_id <> '')", "course_lesson").
 		Preload("Teacher").
 		Preload("Category").
-		Order(accessTierOrder("access_tier") + ", created_at DESC").
+		Order(accessTierOrder("access_tier") + ", sort_order ASC, created_at ASC").
 		Find(&games).Error
 	if err != nil {
 		return nil, err
@@ -89,7 +90,7 @@ func (r *MySQLTeacherGameRepository) FindStandaloneByTeachers(ctx context.Contex
 		Preload("Teacher").
 		Preload("Course").
 		Preload("Category").
-		Order("created_at DESC").
+		Order(accessTierOrder("access_tier") + ", sort_order ASC, created_at ASC").
 		Find(&games).Error
 	if err != nil {
 		return nil, err
@@ -104,7 +105,7 @@ func (r *MySQLTeacherGameRepository) FindAll(ctx context.Context) ([]entities.Te
 		Preload("Teacher").
 		Preload("Course").
 		Preload("Category").
-		Order("created_at DESC").
+		Order(accessTierOrder("access_tier") + ", sort_order ASC, created_at ASC").
 		Find(&games).Error
 	if err != nil {
 		return nil, err
@@ -170,6 +171,44 @@ func (r *MySQLTeacherGameRepository) Delete(ctx context.Context, id string) erro
 			return err
 		}
 		return tx.Delete(&entities.TeacherGame{}, "id = ?", id).Error
+	})
+}
+
+// NextSortOrder returns the next free position in the global or teacher scope.
+func (r *MySQLTeacherGameRepository) NextSortOrder(ctx context.Context, accessTier entities.AccessTier, teacherID string, isGlobal, isStandalone bool) (int, error) {
+	query := r.db.WithContext(ctx).
+		Model(&entities.TeacherGame{}).
+		Where("access_tier = ?", accessTier)
+	if isGlobal {
+		query = query.Where("is_global = ?", true)
+	} else if teacherID != "" {
+		query = query.Where("teacher_id = ? AND is_published_standalone = ?", teacherID, isStandalone)
+	}
+	var maxOrder int
+	if err := query.Select("COALESCE(MAX(sort_order), 0)").Scan(&maxOrder).Error; err != nil {
+		return 0, err
+	}
+	return maxOrder + catalogSortStep, nil
+}
+
+// UpdateSortOrders atomically persists a batch of catalog positions.
+func (r *MySQLTeacherGameRepository) UpdateSortOrders(ctx context.Context, updates []domainRepo.TeacherGameSortOrderUpdate) error {
+	if len(updates) == 0 {
+		return nil
+	}
+	now := time.Now()
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		for _, update := range updates {
+			if err := tx.Model(&entities.TeacherGame{}).
+				Where("id = ?", update.ID).
+				Updates(map[string]any{
+					"sort_order": update.SortOrder,
+					"updated_at": now,
+				}).Error; err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 }
 

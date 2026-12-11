@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/AppexIASoftware/WordtapAPI/internal/domain/apperrors"
@@ -156,6 +157,11 @@ func (h *CreateTeacherGameHandler) Handle(ctx context.Context, cmd CreateTeacher
 		assignedCourseIDs = &str
 	}
 
+	nextSortOrder, err := h.gameRepo.NextSortOrder(ctx, accessTier, cmd.TeacherID, false, cmd.IsPublishedStandalone)
+	if err != nil {
+		return nil, fmt.Errorf("failed to resolve catalog position: %w", err)
+	}
+
 	game := &entities.TeacherGame{
 		TeacherID:             cmd.TeacherID,
 		CourseID:              courseID,
@@ -179,6 +185,7 @@ func (h *CreateTeacherGameHandler) Handle(ctx context.Context, cmd CreateTeacher
 		AssignedCourseIDs:     assignedCourseIDs,
 		AssignedClassroomIDs:  assignedClassroomIDs,
 		IsActive:              true,
+		SortOrder:             nextSortOrder,
 	}
 
 	if err := h.gameRepo.Create(ctx, game); err != nil {

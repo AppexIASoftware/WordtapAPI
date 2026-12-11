@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/AppexIASoftware/WordtapAPI/internal/domain/apperrors"
@@ -14,20 +15,20 @@ import (
 // CreateGlobalGameCommand creates a platform-global activity. Global activities
 // belong to the platform itself, so they are never attached to a course.
 type CreateGlobalGameCommand struct {
-	AuthorID         string  `json:"-"`
-	CategoryID       *string `json:"category_id"`
-	BaseArchetype    string  `json:"base_archetype"`
+	AuthorID         string              `json:"-"`
+	CategoryID       *string             `json:"category_id"`
+	BaseArchetype    string              `json:"base_archetype"`
 	Title            string              `json:"title"`
 	Description      *string             `json:"description"`
 	Level            string              `json:"level"`
 	AccessTier       entities.AccessTier `json:"access_tier"`
 	TimeLimitSeconds int                 `json:"time_limit_seconds"`
-	AllowedMistakes  int     `json:"allowed_mistakes"`
-	RewardXP         int     `json:"reward_xp"`
-	ItemCount        int     `json:"item_count"`
-	SourceType       string  `json:"source_type"`
-	SourceID         *string `json:"source_id"`
-	CustomWordsJSON  *string `json:"custom_words_json"`
+	AllowedMistakes  int                 `json:"allowed_mistakes"`
+	RewardXP         int                 `json:"reward_xp"`
+	ItemCount        int                 `json:"item_count"`
+	SourceType       string              `json:"source_type"`
+	SourceID         *string             `json:"source_id"`
+	CustomWordsJSON  *string             `json:"custom_words_json"`
 }
 
 type CreateGlobalGameHandler struct {
@@ -107,6 +108,11 @@ func (h *CreateGlobalGameHandler) Handle(ctx context.Context, cmd CreateGlobalGa
 		accessTier = entities.AccessTierFree
 	}
 
+	nextSortOrder, err := h.gameRepo.NextSortOrder(ctx, accessTier, "", true, false)
+	if err != nil {
+		return nil, fmt.Errorf("failed to resolve catalog position: %w", err)
+	}
+
 	game := &entities.TeacherGame{
 		TeacherID:        cmd.AuthorID,
 		CourseID:         nil,
@@ -126,6 +132,7 @@ func (h *CreateGlobalGameHandler) Handle(ctx context.Context, cmd CreateGlobalGa
 		OwnerType:        entities.OwnerTypePlatform,
 		IsGlobal:         true,
 		IsActive:         true,
+		SortOrder:        nextSortOrder,
 	}
 
 	if err := h.gameRepo.Create(ctx, game); err != nil {

@@ -32,6 +32,7 @@ type TeacherGame struct {
 	AssignedCourseIDs     *string    `gorm:"type:text" json:"assigned_course_ids,omitempty"`
 	AssignedClassroomIDs  *string    `gorm:"type:text" json:"assigned_classroom_ids,omitempty"`
 	IsActive              bool       `gorm:"default:true;not null" json:"is_active"`
+	SortOrder             int        `gorm:"default:0;not null" json:"sort_order"`
 	CreatedAt             time.Time  `json:"created_at"`
 	UpdatedAt             time.Time  `json:"updated_at"`
 

@@ -63,6 +63,7 @@ func formatTeacherGameDTO(g *entities.TeacherGame) map[string]any {
 		"description":             g.Description,
 		"level":                   g.Level,
 		"access_tier":             accessTier,
+		"sort_order":              g.SortOrder,
 		"time_limit_seconds":      g.TimeLimitSeconds,
 		"allowed_mistakes":        g.AllowedMistakes,
 		"reward_xp":               g.RewardXP,

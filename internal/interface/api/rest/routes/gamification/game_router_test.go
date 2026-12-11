@@ -15,6 +15,7 @@ import (
 	gameCmd "github.com/AppexIASoftware/WordtapAPI/internal/application/features/gamification/commands"
 	gameQuery "github.com/AppexIASoftware/WordtapAPI/internal/application/features/gamification/queries"
 	"github.com/AppexIASoftware/WordtapAPI/internal/domain/entities"
+	"github.com/AppexIASoftware/WordtapAPI/internal/domain/repositories"
 	"github.com/AppexIASoftware/WordtapAPI/internal/infrastructure/security"
 	restMiddleware "github.com/AppexIASoftware/WordtapAPI/internal/interface/api/rest/middleware"
 	"github.com/AppexIASoftware/WordtapAPI/internal/interface/api/rest/routes/gamification"
@@ -106,6 +107,39 @@ func (m *mockGameRouterRepo) Delete(ctx context.Context, id string) error {
 
 func (m *mockGameRouterRepo) CountLessonUsage(ctx context.Context, gameID string) (int, error) {
 	return m.usage[gameID], nil
+}
+
+func (m *mockGameRouterRepo) NextSortOrder(_ context.Context, accessTier entities.AccessTier, teacherID string, isGlobal, isStandalone bool) (int, error) {
+	maxOrder := 0
+	for _, g := range m.games {
+		if g.AccessTier != accessTier {
+			continue
+		}
+		if isGlobal && !g.IsGlobal {
+			continue
+		}
+		if !isGlobal && teacherID != "" && g.TeacherID != teacherID {
+			continue
+		}
+		if !isGlobal && g.IsPublishedStandalone != isStandalone {
+			continue
+		}
+		if g.SortOrder > maxOrder {
+			maxOrder = g.SortOrder
+		}
+	}
+	return maxOrder + 10, nil
+}
+
+func (m *mockGameRouterRepo) UpdateSortOrders(_ context.Context, updates []repositories.TeacherGameSortOrderUpdate) error {
+	for _, update := range updates {
+		for i := range m.games {
+			if m.games[i].ID == update.ID {
+				m.games[i].SortOrder = update.SortOrder
+			}
+		}
+	}
+	return nil
 }
 
 func setupGameRouter() (*echo.Echo, *mockGameRouterRepo) {

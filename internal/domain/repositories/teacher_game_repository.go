@@ -6,6 +6,12 @@ import (
 	"github.com/AppexIASoftware/WordtapAPI/internal/domain/entities"
 )
 
+// TeacherGameSortOrderUpdate carries one game's new catalog position.
+type TeacherGameSortOrderUpdate struct {
+	ID        string
+	SortOrder int
+}
+
 // TeacherGameRepository define las operaciones de persistencia para actividades y minijuegos personalizados del docente.
 type TeacherGameRepository interface {
 	Create(ctx context.Context, game *entities.TeacherGame) error
@@ -17,4 +23,8 @@ type TeacherGameRepository interface {
 	Update(ctx context.Context, game *entities.TeacherGame) error
 	Delete(ctx context.Context, id string) error
 	CountLessonUsage(ctx context.Context, gameID string) (int, error)
+	// NextSortOrder returns the next free position in the global or teacher scope.
+	NextSortOrder(ctx context.Context, accessTier entities.AccessTier, teacherID string, isGlobal, isStandalone bool) (int, error)
+	// UpdateSortOrders atomically persists a batch of catalog positions.
+	UpdateSortOrders(ctx context.Context, updates []TeacherGameSortOrderUpdate) error
 }
