@@ -8,8 +8,11 @@ import (
 	"gorm.io/gorm"
 )
 
-// loadAssignedCourses resolves all course IDs in one query, retaining the
-// ordering configured by the teacher and omitting missing or duplicate IDs.
+// loadAssignedCourses resolves all course IDs in one query, ordering each
+// classroom's courses by catalog position (access tier, then the teacher's
+// or platform's sort_order) and omitting missing or duplicate IDs. Clients
+// that surface purchased/accessible courses first only need a stable sort
+// to keep this order inside each access group.
 func (r *MySQLClassroomRepository) loadAssignedCourses(ctx context.Context, classrooms []entities.Classroom) error {
 	ids := make(map[string]struct{})
 	for _, classroom := range classrooms {
@@ -38,11 +41,14 @@ func (r *MySQLClassroomRepository) loadAssignedCourses(ctx context.Context, clas
 		byID[course.ID] = course
 	}
 	for i := range classrooms {
+		var resolved []entities.Course
 		for _, id := range assignedCourseIDs(classrooms[i]) {
 			if course, ok := byID[id]; ok {
-				classrooms[i].ResolvedCourses = append(classrooms[i].ResolvedCourses, course)
+				resolved = append(resolved, course)
 			}
 		}
+		sortCoursesByCatalogOrder(resolved)
+		classrooms[i].ResolvedCourses = resolved
 	}
 	return nil
 }
