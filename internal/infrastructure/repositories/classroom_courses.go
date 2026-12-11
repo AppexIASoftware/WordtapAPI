@@ -8,7 +8,7 @@ import (
 	"gorm.io/gorm"
 )
 
-// loadAssignedCourses resolves assigned IDs in one query, ordered by catalog position.
+// loadAssignedCourses resolves assigned IDs in one query, preserving each classroom's own order.
 func (r *MySQLClassroomRepository) loadAssignedCourses(ctx context.Context, classrooms []entities.Classroom) error {
 	ids := make(map[string]struct{})
 	for _, classroom := range classrooms {
@@ -43,28 +43,29 @@ func (r *MySQLClassroomRepository) loadAssignedCourses(ctx context.Context, clas
 				resolved = append(resolved, course)
 			}
 		}
-		sortCoursesByCatalogOrder(resolved)
 		classrooms[i].ResolvedCourses = resolved
 	}
 	return nil
 }
 
+// assignedCourseIDs returns the classroom's own course order:
+// AssignedCourses sequence is authoritative; CourseID only fills legacy gaps.
 func assignedCourseIDs(classroom entities.Classroom) []string {
-	var raw []string
-	if classroom.CourseID != nil {
-		raw = append(raw, *classroom.CourseID)
-	}
-	if classroom.AssignedCourses != nil {
-		raw = append(raw, strings.Split(*classroom.AssignedCourses, ",")...)
-	}
 	seen := make(map[string]bool)
-	ids := make([]string, 0, len(raw))
-	for _, value := range raw {
-		id := strings.TrimSpace(value)
-		if id != "" && !seen[id] {
+	ids := []string{}
+	appendID := func(raw string) {
+		if id := strings.TrimSpace(raw); id != "" && !seen[id] {
 			seen[id] = true
 			ids = append(ids, id)
 		}
+	}
+	if classroom.AssignedCourses != nil {
+		for _, value := range strings.Split(*classroom.AssignedCourses, ",") {
+			appendID(value)
+		}
+	}
+	if classroom.CourseID != nil {
+		appendID(*classroom.CourseID)
 	}
 	return ids
 }
