@@ -84,11 +84,8 @@ func (h *UpdateCourseHandler) Handle(ctx context.Context, cmd UpdateCourseComman
 	var changed []string
 	var catalogChanged []string
 
-	// Catalog position is curation metadata, not course content: it never
-	// counts as a content change (so it cannot bounce a published course
-	// back to review). Administrators may set it on platform courses and a
-	// teacher on their own courses. Within the scope the number must be
-	// free inside the access-tier group.
+	// Catalog position is metadata, not content: it never triggers review.
+	// Admin (platform) or owning teacher only; number must be free in its tier group.
 	if cmd.SortOrder != nil {
 		if *cmd.SortOrder < 0 {
 			return nil, apperrors.New("El orden no puede ser negativo.")

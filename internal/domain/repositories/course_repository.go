@@ -22,9 +22,7 @@ type CourseRepository interface {
 	FindByID(ctx context.Context, id string) (*entities.Course, error)
 	Update(ctx context.Context, course *entities.Course) error
 	Delete(ctx context.Context, id string) error
-	// NextSortOrder returns the next free catalog position (max + step) within
-	// the owner/access-tier scope. authorID scopes teacher-owned courses and
-	// is ignored for platform courses.
+	// Next free catalog position in scope; authorID only scopes teacher courses.
 	NextSortOrder(ctx context.Context, ownerType entities.OwnerType, accessTier entities.AccessTier, authorID string) (int, error)
 	// UpdateSortOrders atomically persists a batch of catalog positions.
 	UpdateSortOrders(ctx context.Context, updates []CourseSortOrderUpdate) error

@@ -173,6 +173,41 @@ func TestApplyCourseChainLocksNextCourseUntilPreviousCompleted(t *testing.T) {
 	}
 }
 
+func TestApplyCourseChainNeverLocksStartedCourse(t *testing.T) {
+	c1 := courseFixture("c-1", "A1",
+		lessonFixture("l1", "Lección 1", entities.AccessTierFree),
+		lessonFixture("l2", "Lección 2", entities.AccessTierFree),
+	)
+	c1.Title = "Inglés desde cero"
+	c1.AccessTier = entities.AccessTierFree
+
+	c2 := courseFixture("c-2", "A1",
+		lessonFixture("l3", "Lección 3", entities.AccessTierFree),
+		lessonFixture("l4", "Lección 4", entities.AccessTierFree),
+	)
+	c2.Title = "Comunícate en tus Primeros Viajes"
+	c2.AccessTier = entities.AccessTierFree
+
+	c3 := courseFixture("c-3", "A1", lessonFixture("l5", "Lección 5", entities.AccessTierFree))
+	c3.Title = "Sabores y Conversaciones"
+	c3.AccessTier = entities.AccessTierFree
+
+	// c1 is incomplete (l2 pending) but the learner already started c2 (l3 done):
+	// c2 must stay unlocked while c3 remains gated by the unfinished c2.
+	state := &CatalogUnlockStateDTO{
+		Courses: make(map[string]LockStateDTO),
+		Lessons: make(map[string]LockStateDTO),
+	}
+	applyCourseChain([]entities.Course{c1, c2, c3}, map[string]struct{}{"l1": {}, "l3": {}}, state)
+
+	if _, locked := state.Courses["c-2"]; locked {
+		t.Fatal("a started course must never be progression-locked by the chain")
+	}
+	if lock, locked := state.Courses["c-3"]; !locked || lock.Requires != c2.Title {
+		t.Fatalf("c-3 lock = %+v, want requires %q", lock, c2.Title)
+	}
+}
+
 func TestApplyCourseChainIgnoresEmptyOrNonFreeCourses(t *testing.T) {
 	c1 := courseFixture("c-1", "A1", lessonFixture("l1", "Uno", entities.AccessTierFree))
 	c1.Title = "Curso 1"

@@ -166,6 +166,17 @@ func (h *GetCatalogUnlockStateHandler) Handle(
 		}
 	}
 
+	// A course or lesson the learner already completed is never
+	// progression-locked, even when an earlier gate would lock it.
+	for _, course := range courses {
+		for _, lesson := range course.Lessons {
+			if _, done := completed[lesson.ID]; done {
+				delete(state.Courses, course.ID)
+				delete(state.Lessons, lesson.ID)
+			}
+		}
+	}
+
 	gamesCompleted := 0
 	if stats != nil {
 		gamesCompleted = stats.GamesCompleted
@@ -200,8 +211,7 @@ func lockCourseAndLessons(state *CatalogUnlockStateDTO, course entities.Course, 
 	}
 }
 
-// applyCourseChain locks each free course until the preceding free course in catalog order
-// has all of its free lessons completed. Empty or non-free courses never block the chain.
+// Locks each free course until the preceding one is complete; started courses are never locked.
 func applyCourseChain(
 	courses []entities.Course,
 	completed map[string]struct{},
@@ -218,7 +228,7 @@ func applyCourseChain(
 		if freeTotal == 0 {
 			continue
 		}
-		if prevIncomplete {
+		if prevIncomplete && freeDone == 0 {
 			lockCourseAndLessons(state, course, prevTitle)
 		}
 		prevTitle = course.Title
