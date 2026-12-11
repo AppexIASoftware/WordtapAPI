@@ -50,6 +50,15 @@ func (m *mockQueryGameRepo) FindGlobal(ctx context.Context) ([]entities.TeacherG
 	return res, nil
 }
 
+func (m *mockQueryGameRepo) FindGlobalForUser(ctx context.Context, userID string) ([]entities.TeacherGame, error) {
+	return m.FindGlobal(ctx)
+}
+func (m *mockQueryGameRepo) FindStandaloneForStudent(ctx context.Context, teacherIDs []string, userID string) ([]entities.TeacherGame, error) {
+	return m.FindStandaloneByTeachers(ctx, teacherIDs)
+}
+func (m *mockQueryGameRepo) FindCompletionsByUser(ctx context.Context, userID string, gameIDs []string) (map[string]entities.UserGameCompletion, error) {
+	return map[string]entities.UserGameCompletion{}, nil
+}
 func (m *mockQueryGameRepo) FindStandaloneByTeachers(ctx context.Context, teacherIDs []string) ([]entities.TeacherGame, error) {
 	teacherSet := make(map[string]bool)
 	for _, id := range teacherIDs {

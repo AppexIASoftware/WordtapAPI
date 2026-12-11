@@ -40,9 +40,33 @@ type UserLessonGame struct {
 	CompletedAt   time.Time `json:"completed_at"`
 }
 
+// UserGameCompletion tracks per-user completion of a game outside lesson
+// links (platform catalog and standalone classroom challenges).
+type UserGameCompletion struct {
+	ID             string    `gorm:"type:varchar(36);primaryKey" json:"id"`
+	UserID         string    `gorm:"type:varchar(36);not null;uniqueIndex:uq_user_game_completions,priority:1;index" json:"user_id"`
+	TeacherGameID  string    `gorm:"type:varchar(36);not null;uniqueIndex:uq_user_game_completions,priority:2;index" json:"teacher_game_id"`
+	ClassroomID    *string   `gorm:"type:varchar(36);index" json:"classroom_id,omitempty"`
+	StarsEarned    int       `gorm:"default:0;not null" json:"stars_earned"`
+	TimesCompleted int       `gorm:"default:0;not null" json:"times_completed"`
+	CompletedAt    time.Time `gorm:"not null" json:"completed_at"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
+
+	User        *User        `gorm:"foreignKey:UserID;constraint:OnDelete:CASCADE" json:"user,omitempty"`
+	TeacherGame *TeacherGame `gorm:"foreignKey:TeacherGameID;constraint:OnDelete:CASCADE" json:"teacher_game,omitempty"`
+}
+
 func (ulg *UserLessonGame) BeforeCreate(tx *gorm.DB) error {
 	if ulg.ID == "" {
 		ulg.ID = uuid.NewString()
+	}
+	return nil
+}
+
+func (ugc *UserGameCompletion) BeforeCreate(tx *gorm.DB) error {
+	if ugc.ID == "" {
+		ugc.ID = uuid.NewString()
 	}
 	return nil
 }

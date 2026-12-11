@@ -98,6 +98,68 @@ func (r *MySQLTeacherGameRepository) FindStandaloneByTeachers(ctx context.Contex
 	return games, nil
 }
 
+// FindGlobalForUser returns active global games plus archived ones the user already completed.
+func (r *MySQLTeacherGameRepository) FindGlobalForUser(ctx context.Context, userID string) ([]entities.TeacherGame, error) {
+	if userID == "" {
+		return r.FindGlobal(ctx)
+	}
+	games := make([]entities.TeacherGame, 0)
+	err := r.db.WithContext(ctx).
+		Where("is_global = ? AND NOT (source_type = ? AND source_id IS NOT NULL AND source_id <> '')", true, "course_lesson").
+		Where("is_active = ? OR id IN (?)", true, r.db.Table("user_game_completions").Select("teacher_game_id").Where("user_id = ?", userID)).
+		Preload("Teacher").
+		Preload("Category").
+		Order(accessTierOrder("access_tier") + ", sort_order ASC, created_at ASC").
+		Find(&games).Error
+	if err != nil {
+		return nil, err
+	}
+	return games, nil
+}
+
+// FindStandaloneForStudent returns standalone games by the teachers, including archived ones the student already completed.
+func (r *MySQLTeacherGameRepository) FindStandaloneForStudent(ctx context.Context, teacherIDs []string, userID string) ([]entities.TeacherGame, error) {
+	if len(teacherIDs) == 0 {
+		return []entities.TeacherGame{}, nil
+	}
+	if userID == "" {
+		return r.FindStandaloneByTeachers(ctx, teacherIDs)
+	}
+	games := make([]entities.TeacherGame, 0)
+	err := r.db.WithContext(ctx).
+		Where("teacher_id IN ? AND is_published_standalone = ?", teacherIDs, true).
+		Where("is_active = ? OR id IN (?)", true, r.db.Table("user_game_completions").Select("teacher_game_id").Where("user_id = ?", userID)).
+		Preload("Teacher").
+		Preload("Course").
+		Preload("Category").
+		Order(accessTierOrder("access_tier") + ", sort_order ASC, created_at ASC").
+		Find(&games).Error
+	if err != nil {
+		return nil, err
+	}
+	return games, nil
+}
+
+// FindCompletionsByUser returns the user's completion rows for the given games (all of them when gameIDs is empty).
+func (r *MySQLTeacherGameRepository) FindCompletionsByUser(ctx context.Context, userID string, gameIDs []string) (map[string]entities.UserGameCompletion, error) {
+	out := make(map[string]entities.UserGameCompletion)
+	if userID == "" {
+		return out, nil
+	}
+	q := r.db.WithContext(ctx).Where("user_id = ?", userID)
+	if len(gameIDs) > 0 {
+		q = q.Where("teacher_game_id IN ?", gameIDs)
+	}
+	var rows []entities.UserGameCompletion
+	if err := q.Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		out[row.TeacherGameID] = row
+	}
+	return out, nil
+}
+
 // FindAll returns every teacher game regardless of author (for admin management).
 func (r *MySQLTeacherGameRepository) FindAll(ctx context.Context) ([]entities.TeacherGame, error) {
 	games := make([]entities.TeacherGame, 0)

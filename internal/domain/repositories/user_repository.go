@@ -43,6 +43,7 @@ type RecordProgressParams struct {
 	UserID         string
 	LessonID       string
 	TeacherGameID  string
+	ClassroomID    string
 	StarsEarned    int
 	WordsPracticed int
 }
@@ -91,4 +92,5 @@ type UserLearningStatsRepository interface {
 	GetLivesState(ctx context.Context, params DeductLifeParams) (*LivesState, error)
 	RecordGameVictory(ctx context.Context, params RecordProgressParams) (*RecordProgressResult, error)
 	GetCompletedLessonIDs(ctx context.Context, userID string) ([]string, error)
+	GetCompletedGameIDs(ctx context.Context, userID string) ([]string, error)
 }

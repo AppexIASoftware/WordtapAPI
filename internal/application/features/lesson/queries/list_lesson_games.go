@@ -144,12 +144,19 @@ func (h *ListLessonGamesHandler) Handle(ctx context.Context, query ListLessonGam
 		return nil, err
 	}
 
+	completedMap := map[string]bool{}
+	if h.progressReader != nil && strings.TrimSpace(query.RequesterID) != "" {
+		if m, err := h.progressReader.CompletedGameIDs(ctx, query.RequesterID, query.LessonID); err == nil {
+			completedMap = m
+		}
+	}
+
 	visible := make([]entities.LessonGame, 0, len(links))
 	for _, link := range links {
 		if link.TeacherGame == nil {
 			continue
 		}
-		if !canManage && !link.TeacherGame.IsActive {
+		if !canManage && !link.TeacherGame.IsActive && !completedMap[link.TeacherGameID] {
 			continue
 		}
 		visible = append(visible, link)
@@ -163,13 +170,6 @@ func (h *ListLessonGamesHandler) Handle(ctx context.Context, query ListLessonGam
 	usage, err := h.linkRepo.CountByGameIDs(ctx, ids)
 	if err != nil {
 		return nil, err
-	}
-
-	completedMap := map[string]bool{}
-	if h.progressReader != nil && strings.TrimSpace(query.RequesterID) != "" {
-		if m, err := h.progressReader.CompletedGameIDs(ctx, query.RequesterID, query.LessonID); err == nil {
-			completedMap = m
-		}
 	}
 
 	dtos := make([]LessonGameDTO, 0, len(visible))

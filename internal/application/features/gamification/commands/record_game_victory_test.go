@@ -42,6 +42,9 @@ func (m *mockStatsRepo) RecordGameVictory(ctx context.Context, params repositori
 func (m *mockStatsRepo) GetCompletedLessonIDs(ctx context.Context, userID string) ([]string, error) {
 	return []string{}, nil
 }
+func (m *mockStatsRepo) GetCompletedGameIDs(ctx context.Context, userID string) ([]string, error) {
+	return []string{}, nil
+}
 
 func TestRecordGameVictoryHandler(t *testing.T) {
 	repo := &mockStatsRepo{}

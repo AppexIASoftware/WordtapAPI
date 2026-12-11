@@ -89,8 +89,17 @@ func (f *FakeGameRepo) FindByTeacher(context.Context, string) ([]entities.Teache
 func (f *FakeGameRepo) FindGlobal(context.Context) ([]entities.TeacherGame, error) {
 	return nil, nil
 }
+func (f *FakeGameRepo) FindGlobalForUser(context.Context, string) ([]entities.TeacherGame, error) {
+	return nil, nil
+}
 func (f *FakeGameRepo) FindStandaloneByTeachers(context.Context, []string) ([]entities.TeacherGame, error) {
 	return nil, nil
+}
+func (f *FakeGameRepo) FindStandaloneForStudent(context.Context, []string, string) ([]entities.TeacherGame, error) {
+	return nil, nil
+}
+func (f *FakeGameRepo) FindCompletionsByUser(context.Context, string, []string) (map[string]entities.UserGameCompletion, error) {
+	return map[string]entities.UserGameCompletion{}, nil
 }
 func (f *FakeGameRepo) FindAll(context.Context) ([]entities.TeacherGame, error) {
 	return nil, nil

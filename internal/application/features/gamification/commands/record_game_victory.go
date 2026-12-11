@@ -11,6 +11,7 @@ type RecordGameVictoryCommand struct {
 	UserID         string
 	LessonID       string
 	TeacherGameID  string
+	ClassroomID    string
 	StarsEarned    int
 	WordsPracticed int
 }
@@ -44,6 +45,7 @@ func (h *RecordGameVictoryHandler) Handle(ctx context.Context, cmd RecordGameVic
 		UserID:         cmd.UserID,
 		LessonID:       cmd.LessonID,
 		TeacherGameID:  cmd.TeacherGameID,
+		ClassroomID:    cmd.ClassroomID,
 		StarsEarned:    stars,
 		WordsPracticed: words,
 	})

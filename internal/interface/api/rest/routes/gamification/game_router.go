@@ -127,6 +127,7 @@ type UpdateGameRequest struct {
 	SourceID              *string   `json:"source_id"`
 	CustomWordsJSON       *string   `json:"custom_words_json"`
 	IsPublishedStandalone *bool     `json:"is_published_standalone"`
+	IsActive              *bool     `json:"is_active"`
 	AudienceScope         *string   `json:"audience_scope"`
 	AssignedCourseIDs     *[]string `json:"assigned_course_ids"`
 	AssignedClassroomIDs  *[]string `json:"assigned_classroom_ids"`
@@ -273,7 +274,8 @@ func (r *GameRouter) ListAdminGames(c *echo.Context) error {
 // ListGlobalGames handles GET /api/v1/teacher/games/global. Every instructor
 // can read the platform catalog, but only administrators can modify it.
 func (r *GameRouter) ListGlobalGames(c *echo.Context) error {
-	games, err := r.listGlobalGamesHandler.Handle(c.Request().Context(), queries.ListGlobalGamesQuery{})
+	userID, _ := c.Get("user_id").(string)
+	games, err := r.listGlobalGamesHandler.Handle(c.Request().Context(), queries.ListGlobalGamesQuery{UserID: userID})
 	if err != nil {
 		return response.Error(c, http.StatusInternalServerError, "No se pudieron cargar los juegos globales.", err)
 	}
@@ -354,6 +356,7 @@ func (r *GameRouter) UpdateGame(c *echo.Context) error {
 		SourceID:              req.SourceID,
 		CustomWordsJSON:       req.CustomWordsJSON,
 		IsPublishedStandalone: req.IsPublishedStandalone,
+		IsActive:              req.IsActive,
 		AudienceScope:         req.AudienceScope,
 		AssignedCourseIDs:     req.AssignedCourseIDs,
 		AssignedClassroomIDs:  req.AssignedClassroomIDs,

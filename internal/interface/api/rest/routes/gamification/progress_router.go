@@ -38,6 +38,7 @@ func (r *ProgressRouter) RegisterRoutes(v1 *echo.Group, authRequired echo.Middle
 type FinishGameProgressRequest struct {
 	LessonID       string `json:"lesson_id"`
 	TeacherGameID  string `json:"teacher_game_id"`
+	ClassroomID    string `json:"classroom_id"`
 	StarsEarned    int    `json:"stars_earned"`
 	WordsPracticed int    `json:"words_practiced"`
 }
@@ -58,6 +59,7 @@ func (r *ProgressRouter) FinishGameProgress(c *echo.Context) error {
 		UserID:         userID,
 		LessonID:       req.LessonID,
 		TeacherGameID:  req.TeacherGameID,
+		ClassroomID:    req.ClassroomID,
 		StarsEarned:    req.StarsEarned,
 		WordsPracticed: req.WordsPracticed,
 	})

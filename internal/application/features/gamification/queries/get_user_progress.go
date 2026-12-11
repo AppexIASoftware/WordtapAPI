@@ -13,6 +13,7 @@ type GetUserProgressQuery struct {
 
 type UserProgressSummaryDTO struct {
 	CompletedLessonIDs []string `json:"completed_lesson_ids"`
+	CompletedGameIDs   []string `json:"completed_game_ids"`
 	TotalStars         int      `json:"total_stars"`
 	TotalPoints        int      `json:"total_points"`
 	CurrentStreakDays  int      `json:"current_streak_days"`
@@ -48,6 +49,11 @@ func (h *GetUserProgressHandler) Handle(ctx context.Context, query GetUserProgre
 		return nil, err
 	}
 
+	gameIDs, err := h.statsRepo.GetCompletedGameIDs(ctx, query.UserID)
+	if err != nil {
+		return nil, err
+	}
+
 	acc := stats.AccuracyPercent
 	if acc <= 0 && stats.GamesCompleted > 0 {
 		acc = 95.0
@@ -55,6 +61,7 @@ func (h *GetUserProgressHandler) Handle(ctx context.Context, query GetUserProgre
 
 	return &UserProgressSummaryDTO{
 		CompletedLessonIDs: lessonIDs,
+		CompletedGameIDs:   gameIDs,
 		TotalStars:         stats.TotalStars,
 		TotalPoints:        stats.TotalPoints,
 		CurrentStreakDays:  stats.CurrentStreakDays,

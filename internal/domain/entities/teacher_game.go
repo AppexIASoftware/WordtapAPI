@@ -39,6 +39,10 @@ type TeacherGame struct {
 	// UsageCount is ephemeral and counts active lesson links.
 	UsageCount int `gorm:"-" json:"usage_count"`
 
+	// Completed/CompletedStars are ephemeral per-requester completion state.
+	Completed      bool `gorm:"-" json:"completed,omitempty"`
+	CompletedStars int  `gorm:"-" json:"completed_stars,omitempty"`
+
 	Teacher  *User            `gorm:"foreignKey:TeacherID" json:"teacher,omitempty"`
 	Course   *Course          `gorm:"foreignKey:CourseID" json:"course,omitempty"`
 	Category *ContentCategory `gorm:"foreignKey:CategoryID" json:"category,omitempty"`

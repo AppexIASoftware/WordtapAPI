@@ -30,6 +30,7 @@ type UpdateTeacherGameCommand struct {
 	SourceID              *string              `json:"source_id"`
 	CustomWordsJSON       *string              `json:"custom_words_json"`
 	IsPublishedStandalone *bool                `json:"is_published_standalone"`
+	IsActive              *bool                `json:"is_active"`
 	AudienceScope         *string              `json:"audience_scope"`
 	AssignedCourseIDs     *[]string            `json:"assigned_course_ids"`
 	AssignedClassroomIDs  *[]string            `json:"assigned_classroom_ids"`
@@ -165,6 +166,10 @@ func (h *UpdateTeacherGameHandler) Handle(ctx context.Context, cmd UpdateTeacher
 
 	if cmd.AccessTier != nil && *cmd.AccessTier != "" {
 		game.AccessTier = *cmd.AccessTier
+	}
+
+	if cmd.IsActive != nil {
+		game.IsActive = *cmd.IsActive
 	}
 
 	if cmd.TimeLimitSeconds > 0 {

@@ -94,16 +94,31 @@ func (h *ListStudentTeacherGamesHandler) Handle(ctx context.Context, q ListStude
 		return []entities.TeacherGame{}, nil
 	}
 
-	games, err := h.gameRepo.FindStandaloneByTeachers(ctx, teacherIDs)
+	games, err := h.gameRepo.FindStandaloneForStudent(ctx, teacherIDs, studentID)
+	if err != nil {
+		return nil, err
+	}
+
+	gameIDs := make([]string, 0, len(games))
+	for _, g := range games {
+		gameIDs = append(gameIDs, g.ID)
+	}
+	completions, err := h.gameRepo.FindCompletionsByUser(ctx, studentID, gameIDs)
 	if err != nil {
 		return nil, err
 	}
 
 	result := make([]entities.TeacherGame, 0, len(games))
 	for _, g := range games {
-		if !g.IsActive || !g.IsPublishedStandalone {
+		if !g.IsPublishedStandalone {
 			continue
 		}
+		completion, completed := completions[g.ID]
+		if !g.IsActive && !completed {
+			continue
+		}
+		g.Completed = completed
+		g.CompletedStars = completion.StarsEarned
 		if err := h.courseAccess.authorize(ctx, &g, studentID); err != nil {
 			if errors.Is(err, access.ErrContentDenied) {
 				continue

@@ -49,6 +49,7 @@ func AutoMigrate(db *gorm.DB) error {
 		&entities.TeacherGame{},
 		&entities.LessonGame{},
 		&entities.UserLessonGame{},
+		&entities.UserGameCompletion{},
 		&entities.TeacherReviewCalibration{},
 
 		// Notificaciones

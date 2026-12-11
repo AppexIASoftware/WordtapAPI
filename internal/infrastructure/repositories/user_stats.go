@@ -437,6 +437,32 @@ func (r *MySQLUserRepository) RecordGameVictory(ctx context.Context, params doma
 			}
 		}
 
+		if params.TeacherGameID != "" {
+			completion := entities.UserGameCompletion{
+				UserID:         params.UserID,
+				TeacherGameID:  params.TeacherGameID,
+				StarsEarned:    params.StarsEarned,
+				TimesCompleted: 1,
+				CompletedAt:    now,
+			}
+			assignments := map[string]any{
+				"stars_earned":    gorm.Expr("GREATEST(stars_earned, ?)", params.StarsEarned),
+				"times_completed": gorm.Expr("times_completed + 1"),
+				"updated_at":      now,
+			}
+			if params.ClassroomID != "" {
+				classroomID := params.ClassroomID
+				completion.ClassroomID = &classroomID
+				assignments["classroom_id"] = classroomID
+			}
+			if err := tx.Clauses(clause.OnConflict{
+				Columns:   []clause.Column{{Name: "user_id"}, {Name: "teacher_game_id"}},
+				DoUpdates: clause.Assignments(assignments),
+			}).Create(&completion).Error; err != nil {
+				return err
+			}
+		}
+
 		stats.RecordVictory(params.StarsEarned, params.WordsPracticed, now)
 		if err := tx.Save(stats).Error; err != nil {
 			return err
@@ -494,4 +520,16 @@ func (r *MySQLUserRepository) GetCompletedLessonIDs(ctx context.Context, userID 
 		return nil, err
 	}
 	return lessonIDs, nil
+}
+
+func (r *MySQLUserRepository) GetCompletedGameIDs(ctx context.Context, userID string) ([]string, error) {
+	var gameIDs []string
+	err := r.db.WithContext(ctx).
+		Model(&entities.UserGameCompletion{}).
+		Where("user_id = ?", userID).
+		Pluck("teacher_game_id", &gameIDs).Error
+	if err != nil {
+		return nil, err
+	}
+	return gameIDs, nil
 }

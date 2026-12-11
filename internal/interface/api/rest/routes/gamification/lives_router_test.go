@@ -68,6 +68,9 @@ func (m *mockStatsRepo) RecordGameVictory(ctx context.Context, params domainRepo
 func (m *mockStatsRepo) GetCompletedLessonIDs(ctx context.Context, userID string) ([]string, error) {
 	return m.completedLessonIDs, nil
 }
+func (m *mockStatsRepo) GetCompletedGameIDs(ctx context.Context, userID string) ([]string, error) {
+	return []string{}, nil
+}
 
 func TestLivesRouter(t *testing.T) {
 	e := echo.New()

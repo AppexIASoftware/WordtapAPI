@@ -46,6 +46,9 @@ func (m *mockProgressStatsRepo) RecordGameVictory(ctx context.Context, params re
 func (m *mockProgressStatsRepo) GetCompletedLessonIDs(ctx context.Context, userID string) ([]string, error) {
 	return m.completedLessonIDs, nil
 }
+func (m *mockProgressStatsRepo) GetCompletedGameIDs(ctx context.Context, userID string) ([]string, error) {
+	return []string{}, nil
+}
 
 func TestGetUserProgressHandler(t *testing.T) {
 	repo := &mockProgressStatsRepo{
