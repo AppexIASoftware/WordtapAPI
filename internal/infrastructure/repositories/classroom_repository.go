@@ -181,5 +181,27 @@ func (r *MySQLClassroomRepository) CreateStumble(ctx context.Context, stumble *e
 
 // Update changes the attributes and configuration of an existing virtual classroom.
 func (r *MySQLClassroomRepository) Update(ctx context.Context, classroom *entities.Classroom) error {
-	return r.db.WithContext(ctx).Save(classroom).Error
+	// Column-only update: calculated associations (stumbles, enrollments) must not be persisted.
+	return r.db.WithContext(ctx).
+		Model(&entities.Classroom{}).
+		Where("id = ?", classroom.ID).
+		Updates(map[string]any{
+			"teacher_id":                 classroom.TeacherID,
+			"course_id":                  classroom.CourseID,
+			"name":                       classroom.Name,
+			"code":                       classroom.Code,
+			"level":                      classroom.Level,
+			"description":                classroom.Description,
+			"assigned_courses":           classroom.AssignedCourses,
+			"assigned_lessons":           classroom.AssignedLessons,
+			"active_games":               classroom.ActiveGames,
+			"weekly_goal_words":          classroom.WeeklyGoalWords,
+			"auto_reinforce_enabled":     classroom.AutoReinforceEnabled,
+			"auto_reinforce_min_fail":    classroom.AutoReinforceMinFail,
+			"auto_reinforce_cooldown_h":  classroom.AutoReinforceCooldownH,
+			"auto_reinforce_game_key":    classroom.AutoReinforceGameKey,
+			"auto_reinforce_last_run_at": classroom.AutoReinforceLastRunAt,
+			"is_active":                  classroom.IsActive,
+			"updated_at":                 classroom.UpdatedAt,
+		}).Error
 }

@@ -37,6 +37,7 @@ func AutoMigrate(db *gorm.DB) error {
 		// Aulas y Cohortes Docente
 		&entities.Classroom{},
 		&entities.ClassroomEnrollment{},
+		&entities.StudentStumble{},
 
 		// Progreso y Estadísticas
 		&entities.UserLessonProgress{},
