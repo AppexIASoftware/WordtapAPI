@@ -276,3 +276,119 @@ func TestCreateCourseUsesNextSortOrder(t *testing.T) {
 		t.Errorf("expected next sort_order 40 from repository, got %d", course.SortOrder)
 	}
 }
+
+func teacherCourse(id, title, ownerID string, status entities.ContentStatus, sortOrder int) entities.Course {
+	return entities.Course{
+		ID: id, Title: title, OwnerType: entities.OwnerTypeTeacher, CreatedBy: &ownerID,
+		AccessTier: entities.AccessTierCourse, PriceCents: 2000, Status: status, SortOrder: sortOrder,
+	}
+}
+
+func TestUpdateCourseSortOrderTeacherSelfService(t *testing.T) {
+	teacher := "teacher-1"
+	newSort := func(v int) *int { return &v }
+
+	t.Run("teacher reorders own published course without sending it to review", func(t *testing.T) {
+		repo := &sortOrderMockRepo{courses: []entities.Course{
+			teacherCourse("t1", "Inglés técnico", teacher, entities.ContentStatusPublished, 10),
+		}}
+		handler := commands.NewUpdateCourseHandler(repo)
+		updated, err := handler.Handle(context.Background(), commands.UpdateCourseCommand{
+			CourseID: "t1", SortOrder: newSort(30), RequesterID: teacher, RequesterRole: entities.RoleInstructor,
+		})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if updated.SortOrder != 30 {
+			t.Errorf("expected sort_order 30, got %d", updated.SortOrder)
+		}
+		if updated.Status != entities.ContentStatusPublished {
+			t.Errorf("expected status to stay published, got %s", updated.Status)
+		}
+	})
+
+	t.Run("teacher cannot reorder another teacher's course", func(t *testing.T) {
+		repo := &sortOrderMockRepo{courses: []entities.Course{
+			teacherCourse("t1", "Curso ajeno", "teacher-2", entities.ContentStatusPublished, 10),
+		}}
+		handler := commands.NewUpdateCourseHandler(repo)
+		_, err := handler.Handle(context.Background(), commands.UpdateCourseCommand{
+			CourseID: "t1", SortOrder: newSort(30), RequesterID: teacher, RequesterRole: entities.RoleInstructor,
+		})
+		if err == nil {
+			t.Fatalf("expected owner rejection, got nil")
+		}
+		if repo.courses[0].SortOrder != 10 {
+			t.Errorf("rejected edit changed sort_order to %d", repo.courses[0].SortOrder)
+		}
+	})
+
+	t.Run("occupied number inside own catalog names the holder", func(t *testing.T) {
+		repo := &sortOrderMockRepo{courses: []entities.Course{
+			teacherCourse("t1", "Inglés básico", teacher, entities.ContentStatusPublished, 10),
+			teacherCourse("t2", "Inglés técnico", teacher, entities.ContentStatusPublished, 20),
+		}}
+		handler := commands.NewUpdateCourseHandler(repo)
+		_, err := handler.Handle(context.Background(), commands.UpdateCourseCommand{
+			CourseID: "t1", SortOrder: newSort(20), RequesterID: teacher, RequesterRole: entities.RoleInstructor,
+		})
+		if err == nil || !strings.Contains(err.Error(), "Inglés técnico") {
+			t.Fatalf("expected error naming occupying course, got %v", err)
+		}
+	})
+}
+
+func TestReorderCoursesTeacherScope(t *testing.T) {
+	teacher := "teacher-1"
+
+	t.Run("teacher reorders own courses", func(t *testing.T) {
+		repo := &sortOrderMockRepo{courses: []entities.Course{
+			teacherCourse("t1", "Curso uno", teacher, entities.ContentStatusPublished, 10),
+			teacherCourse("t2", "Curso dos", teacher, entities.ContentStatusPublished, 20),
+		}}
+		handler := commands.NewReorderCoursesHandler(repo)
+		updated, err := handler.Handle(context.Background(), commands.ReorderCoursesCommand{
+			Items: []commands.ReorderCourseItem{
+				{ID: "t2", SortOrder: 10},
+				{ID: "t1", SortOrder: 20},
+			},
+			RequesterID: teacher, RequesterRole: entities.RoleInstructor,
+		})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if updated != 2 || repo.courses[0].SortOrder != 20 || repo.courses[1].SortOrder != 10 {
+			t.Fatalf("expected swapped positions, got updated=%d courses=%+v", updated, repo.courses)
+		}
+	})
+
+	t.Run("teacher cannot reorder another teacher's course", func(t *testing.T) {
+		repo := &sortOrderMockRepo{courses: []entities.Course{
+			teacherCourse("t1", "Curso ajeno", "teacher-2", entities.ContentStatusPublished, 10),
+		}}
+		handler := commands.NewReorderCoursesHandler(repo)
+		_, err := handler.Handle(context.Background(), commands.ReorderCoursesCommand{
+			Items:         []commands.ReorderCourseItem{{ID: "t1", SortOrder: 20}},
+			RequesterID:   teacher,
+			RequesterRole: entities.RoleInstructor,
+		})
+		if err == nil || len(repo.sortUpdates) != 0 {
+			t.Fatalf("expected rejection without writes, got err=%v writes=%d", err, len(repo.sortUpdates))
+		}
+	})
+
+	t.Run("teacher cannot reorder platform courses", func(t *testing.T) {
+		repo := &sortOrderMockRepo{courses: []entities.Course{
+			platformCourse("a", "Curso A", entities.AccessTierFree, entities.ContentStatusPublished, 10),
+		}}
+		handler := commands.NewReorderCoursesHandler(repo)
+		_, err := handler.Handle(context.Background(), commands.ReorderCoursesCommand{
+			Items:         []commands.ReorderCourseItem{{ID: "a", SortOrder: 20}},
+			RequesterID:   teacher,
+			RequesterRole: entities.RoleInstructor,
+		})
+		if err == nil || len(repo.sortUpdates) != 0 {
+			t.Fatalf("expected rejection without writes, got err=%v writes=%d", err, len(repo.sortUpdates))
+		}
+	})
+}

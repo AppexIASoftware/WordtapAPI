@@ -87,4 +87,7 @@ func (r *CourseRouter) RegisterRoutes(
 	teacherGroup.Use(authRequired, instructorOrAdmin)
 	teacherGroup.GET("/courses", r.ListTeacherCourses)
 	teacherGroup.GET("/courses/:id", r.GetTeacherCourseDetail)
+	if r.reorderCoursesHandler != nil {
+		teacherGroup.POST("/courses/reorder", r.ReorderCourses)
+	}
 }

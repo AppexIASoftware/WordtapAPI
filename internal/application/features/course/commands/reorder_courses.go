@@ -12,13 +12,14 @@ import (
 	"github.com/AppexIASoftware/WordtapAPI/internal/domain/repositories"
 )
 
-// ReorderCourseItem carries one platform course's new catalog position.
+// ReorderCourseItem carries one course's new catalog position.
 type ReorderCourseItem struct {
 	ID        string `json:"id"`
 	SortOrder int    `json:"sort_order"`
 }
 
-// ReorderCoursesCommand assigns catalog positions to platform courses in bulk.
+// ReorderCoursesCommand assigns catalog positions to courses in bulk:
+// platform courses for administrators, own courses for teachers.
 type ReorderCoursesCommand struct {
 	Items         []ReorderCourseItem
 	RequesterID   string
@@ -40,8 +41,8 @@ func NewReorderCoursesHandler(courseRepo repositories.CourseRepository) *Reorder
 }
 
 func (h *ReorderCoursesHandler) Handle(ctx context.Context, cmd ReorderCoursesCommand) (int, error) {
-	if cmd.RequesterRole != entities.RoleAdmin {
-		return 0, apperrors.New("Solo un administrador puede reordenar el catálogo.")
+	if cmd.RequesterRole != entities.RoleAdmin && cmd.RequesterRole != entities.RoleInstructor {
+		return 0, apperrors.New("Solo un administrador o un docente puede reordenar cursos.")
 	}
 	if len(cmd.Items) == 0 {
 		return 0, apperrors.New("No hay cursos para reordenar.")
@@ -71,6 +72,16 @@ func (h *ReorderCoursesHandler) Handle(ctx context.Context, cmd ReorderCoursesCo
 		byID[course.ID] = course
 	}
 
+	// Scope of courses the requester may position: platform courses for
+	// administrators, own teacher courses for instructors.
+	inScope := func(course *entities.Course) bool {
+		if cmd.RequesterRole == entities.RoleAdmin {
+			return access.EffectiveOwnerType(course) == entities.OwnerTypePlatform
+		}
+		return access.EffectiveOwnerType(course) == entities.OwnerTypeTeacher &&
+			course.CreatedBy != nil && *course.CreatedBy == cmd.RequesterID
+	}
+
 	submittedPositions := make(map[string]struct{}, len(cmd.Items))
 	updates := make([]repositories.CourseSortOrderUpdate, 0, len(cmd.Items))
 	for _, item := range cmd.Items {
@@ -79,8 +90,11 @@ func (h *ReorderCoursesHandler) Handle(ctx context.Context, cmd ReorderCoursesCo
 		if !ok {
 			return 0, apperrors.New("Uno de los cursos a reordenar ya no existe.")
 		}
-		if access.EffectiveOwnerType(&course) != entities.OwnerTypePlatform {
-			return 0, apperrors.New("Solo se pueden reordenar cursos de la plataforma.")
+		if !inScope(&course) {
+			if cmd.RequesterRole == entities.RoleAdmin {
+				return 0, apperrors.New("Solo se pueden reordenar cursos de la plataforma.")
+			}
+			return 0, apperrors.New("Solo podés reordenar tus propios cursos.")
 		}
 		positionKey := fmt.Sprintf("%s|%d", course.AccessTier, item.SortOrder)
 		if _, dup := submittedPositions[positionKey]; dup {
@@ -91,12 +105,13 @@ func (h *ReorderCoursesHandler) Handle(ctx context.Context, cmd ReorderCoursesCo
 	}
 
 	// A submitted position may only collide with a course outside the batch
-	// when that course sits in a different access-tier group.
+	// when that course sits outside the requester's scope or in a different
+	// access-tier group.
 	for _, course := range all {
 		if _, submitted := seenIDs[course.ID]; submitted {
 			continue
 		}
-		if access.EffectiveOwnerType(&course) != entities.OwnerTypePlatform {
+		if !inScope(&course) {
 			continue
 		}
 		key := fmt.Sprintf("%s|%d", course.AccessTier, course.SortOrder)

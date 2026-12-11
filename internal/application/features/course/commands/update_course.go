@@ -82,32 +82,45 @@ func (h *UpdateCourseHandler) Handle(ctx context.Context, cmd UpdateCourseComman
 	}
 
 	var changed []string
+	var catalogChanged []string
 
 	// Catalog position is curation metadata, not course content: it never
 	// counts as a content change (so it cannot bounce a published course
-	// back to review) and only administrators may set it. Within the
-	// platform catalog the number must be free inside the access-tier group.
+	// back to review). Administrators may set it on platform courses and a
+	// teacher on their own courses. Within the scope the number must be
+	// free inside the access-tier group.
 	if cmd.SortOrder != nil {
 		if *cmd.SortOrder < 0 {
 			return nil, apperrors.New("El orden no puede ser negativo.")
 		}
-		if cmd.RequesterRole != entities.RoleAdmin {
-			return nil, apperrors.New("Solo un administrador puede cambiar el orden del catálogo.")
+		isPlatformCourse := courseAccess.EffectiveOwnerType(course) == entities.OwnerTypePlatform
+		isOwnTeacherCourse := !isPlatformCourse && course.CreatedBy != nil && *course.CreatedBy == cmd.RequesterID
+		canSetSortOrder := cmd.RequesterRole == entities.RoleAdmin ||
+			(cmd.RequesterRole == entities.RoleInstructor && isOwnTeacherCourse)
+		if !canSetSortOrder {
+			return nil, apperrors.New("Solo un administrador o el docente dueño del curso puede cambiar su orden.")
 		}
 		if *cmd.SortOrder != course.SortOrder {
-			if courseAccess.EffectiveOwnerType(course) == entities.OwnerTypePlatform {
-				siblings, err := h.courseRepo.FindAll(ctx)
-				if err != nil {
-					return nil, fmt.Errorf("course catalog lookup failed: %w", err)
+			siblings, err := h.courseRepo.FindAll(ctx)
+			if err != nil {
+				return nil, fmt.Errorf("course catalog lookup failed: %w", err)
+			}
+			for _, sibling := range siblings {
+				if sibling.ID == course.ID || sibling.AccessTier != course.AccessTier || sibling.SortOrder != *cmd.SortOrder {
+					continue
 				}
-				for _, sibling := range siblings {
-					if sibling.ID != course.ID && sibling.OwnerType == entities.OwnerTypePlatform &&
-						sibling.AccessTier == course.AccessTier && sibling.SortOrder == *cmd.SortOrder {
-						return nil, apperrors.New(fmt.Sprintf("El orden %d ya lo ocupa \"%s\". Elegí un número libre.", *cmd.SortOrder, sibling.Title))
-					}
+				sameScope := false
+				if isPlatformCourse {
+					sameScope = courseAccess.EffectiveOwnerType(&sibling) == entities.OwnerTypePlatform
+				} else {
+					sameScope = courseAccess.EffectiveOwnerType(&sibling) == entities.OwnerTypeTeacher &&
+						sibling.CreatedBy != nil && course.CreatedBy != nil && *sibling.CreatedBy == *course.CreatedBy
+				}
+				if sameScope {
+					return nil, apperrors.New(fmt.Sprintf("El orden %d ya lo ocupa \"%s\". Elegí un número libre.", *cmd.SortOrder, sibling.Title))
 				}
 			}
-			changed = append(changed, fmt.Sprintf("Orden en la app: '%d' -> '%d'", course.SortOrder, *cmd.SortOrder))
+			catalogChanged = append(catalogChanged, fmt.Sprintf("Orden en la app: '%d' -> '%d'", course.SortOrder, *cmd.SortOrder))
 			course.SortOrder = *cmd.SortOrder
 		}
 	}
@@ -208,6 +221,7 @@ func (h *UpdateCourseHandler) Handle(ctx context.Context, cmd UpdateCourseComman
 		if !ok {
 			return nil, errors.New("course review submission is unavailable; no changes were saved")
 		}
+		changed = append(changed, catalogChanged...)
 		summaryText := strings.Join(changed, "; ")
 		if cmd.ChangeSummary != nil && strings.TrimSpace(*cmd.ChangeSummary) != "" {
 			summaryText = fmt.Sprintf("%s (%s)", *cmd.ChangeSummary, summaryText)
