@@ -27,3 +27,17 @@ type CourseRepository interface {
 	// UpdateSortOrders atomically persists a batch of catalog positions.
 	UpdateSortOrders(ctx context.Context, updates []CourseSortOrderUpdate) error
 }
+
+// CourseDraftCloneRepository is an optional capability implemented by the MySQL
+// course repository: unpublished draft clones of published courses. Handlers
+// type-assert it so lightweight fakes keep working without the capability.
+type CourseDraftCloneRepository interface {
+	// FindPendingDraft returns the unpublished draft clone of a published course, or nil when none exists.
+	FindPendingDraft(ctx context.Context, originCourseID string) (*entities.Course, error)
+	// ClonePublishedCourse creates (or returns the existing) draft clone of a published course.
+	ClonePublishedCourse(ctx context.Context, published *entities.Course) (*entities.Course, error)
+	// FindContentSnapshot returns the baseline content copy of a draft course, or nil when none exists.
+	FindContentSnapshot(ctx context.Context, originCourseID string) (*entities.Course, error)
+	// ReplaceContentSnapshot deletes the previous baseline copy and snapshots the course's current content.
+	ReplaceContentSnapshot(ctx context.Context, course *entities.Course) error
+}

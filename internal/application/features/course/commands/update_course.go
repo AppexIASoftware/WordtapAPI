@@ -81,6 +81,8 @@ func (h *UpdateCourseHandler) Handle(ctx context.Context, cmd UpdateCourseComman
 		return nil, apperrors.New("No puedes editar un curso mientras está en revisión.")
 	}
 
+	originalCourse := *course
+
 	var changed []string
 	var catalogChanged []string
 
@@ -200,20 +202,72 @@ func (h *UpdateCourseHandler) Handle(ctx context.Context, cmd UpdateCourseComman
 	}
 
 	now := time.Now()
-	wasPublished := course.Status == entities.ContentStatusPublished
+	wasPublished := originalCourse.Status == entities.ContentStatusPublished
 	isTeacher := cmd.RequesterRole == entities.RoleInstructor
-
-	// If published course is updated by teacher, transition back to in_review and generate approval request
-	if wasPublished && isTeacher && len(changed) > 0 {
-		course.Status = entities.ContentStatusInReview
-	}
 
 	if course.Currency == "" {
 		course.Currency = entities.CurrencyPEN
 	}
 	course.UpdatedAt = now
 
-	if wasPublished && isTeacher && len(changed) > 0 {
+	// Draft-clone path: edits to a published teacher course land on its draft
+	// clone; the published course stays live until a reviewer approves.
+	var cloneRepo repositories.CourseDraftCloneRepository
+	useDraftClone := false
+	if wasPublished && isTeacher && len(changed) > 0 &&
+		courseAccess.EffectiveOwnerType(&originalCourse) == entities.OwnerTypeTeacher {
+		if cr, ok := h.courseRepo.(repositories.CourseDraftCloneRepository); ok {
+			cloneRepo = cr
+			useDraftClone = true
+		}
+	}
+
+	if useDraftClone {
+		draft, err := cloneRepo.FindPendingDraft(ctx, originalCourse.ID)
+		if err != nil {
+			return nil, err
+		}
+		if draft == nil {
+			draft, err = cloneRepo.ClonePublishedCourse(ctx, &originalCourse)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if draft.Status == entities.ContentStatusInReview {
+			return nil, apperrors.New("Los cambios ya están en revisión: no puedes seguir editando hasta que el administrador decida.")
+		}
+		draft.Title = course.Title
+		draft.Description = course.Description
+		draft.Level = course.Level
+		draft.CategoryID = course.CategoryID
+		draft.CoverImageURL = course.CoverImageURL
+		draft.AccessTier = course.AccessTier
+		draft.PriceCents = course.PriceCents
+		draft.Currency = course.Currency
+		draft.SortOrder = course.SortOrder
+		draft.Category = nil
+		draft.UpdatedAt = now
+		if err := h.courseRepo.Update(ctx, draft); err != nil {
+			return nil, fmt.Errorf("failed to save course changes: %w", err)
+		}
+		view := originalCourse
+		view.Title = course.Title
+		view.Description = course.Description
+		view.Level = course.Level
+		view.CategoryID = course.CategoryID
+		view.Category = course.Category
+		view.CoverImageURL = course.CoverImageURL
+		view.AccessTier = course.AccessTier
+		view.PriceCents = course.PriceCents
+		view.Currency = course.Currency
+		view.SortOrder = course.SortOrder
+		view.HasPendingDraft = true
+		view.UpdatedAt = now
+		course = &view
+	} else if wasPublished && isTeacher && len(changed) > 0 {
+		// Legacy fallback (repositories without clone support): the published
+		// course itself moves to in_review together with its review request.
+		course.Status = entities.ContentStatusInReview
 		atomicRepo, ok := h.reviewRepo.(repositories.PublishedCourseEditRepository)
 		if !ok {
 			return nil, errors.New("course review submission is unavailable; no changes were saved")
@@ -242,7 +296,7 @@ func (h *UpdateCourseHandler) Handle(ctx context.Context, cmd UpdateCourseComman
 		return nil, fmt.Errorf("failed to update course: %w", err)
 	}
 
-	if course.CategoryID != nil && course.Category == nil {
+	if !useDraftClone && course.CategoryID != nil && course.Category == nil {
 		refreshed, err := h.courseRepo.FindByID(ctx, course.ID)
 		// The update is already committed; a failed enrichment must not turn it
 		// into an apparent failed write that clients might retry.

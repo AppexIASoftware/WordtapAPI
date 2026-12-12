@@ -22,8 +22,15 @@ func NewListAdminCoursesHandler(courseRepo repositories.CourseRepository) *ListA
 }
 
 func (h *ListAdminCoursesHandler) Handle(ctx context.Context, query ListAdminCoursesQuery) ([]entities.Course, error) {
+	var courses []entities.Course
+	var err error
 	if query.Status != "" || query.OwnerType != "" {
-		return h.courseRepo.FindAllByStatus(ctx, query.Status, query.OwnerType)
+		courses, err = h.courseRepo.FindAllByStatus(ctx, query.Status, query.OwnerType)
+	} else {
+		courses, err = h.courseRepo.FindAll(ctx)
 	}
-	return h.courseRepo.FindAll(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return withPendingDrafts(ctx, h.courseRepo, courses), nil
 }

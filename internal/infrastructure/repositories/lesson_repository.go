@@ -75,6 +75,39 @@ func (r *MySQLLessonRepository) FindByID(ctx context.Context, id string) (*entit
 	return &lesson, nil
 }
 
+// FindByOriginID finds the draft-clone lesson copied from the given published lesson within the destination course.
+func (r *MySQLLessonRepository) FindByOriginID(ctx context.Context, originLessonID string, courseID string) (*entities.Lesson, error) {
+	var lesson entities.Lesson
+	err := r.db.WithContext(ctx).
+		Preload("Items", func(db *gorm.DB) *gorm.DB {
+			return db.Order("lesson_items.sort_order ASC")
+		}).
+		Where("origin_lesson_id = ? AND course_id = ?", originLessonID, courseID).
+		First(&lesson).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &lesson, nil
+}
+
+// FindItemByOriginID finds the draft-clone card copied from the given published card within the destination lesson.
+func (r *MySQLLessonRepository) FindItemByOriginID(ctx context.Context, originItemID string, lessonID string) (*entities.LessonItem, error) {
+	var item entities.LessonItem
+	err := r.db.WithContext(ctx).
+		Where("origin_item_id = ? AND lesson_id = ?", originItemID, lessonID).
+		First(&item).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &item, nil
+}
+
 // Create inserts a new lesson.
 func (r *MySQLLessonRepository) Create(ctx context.Context, lesson *entities.Lesson) error {
 	return r.db.WithContext(ctx).Create(lesson).Error

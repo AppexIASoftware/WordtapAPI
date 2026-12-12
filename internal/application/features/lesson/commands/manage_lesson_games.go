@@ -103,6 +103,11 @@ func (h *LinkLessonGameHandler) Handle(ctx context.Context, cmd LinkLessonGameCo
 	if course.Status == entities.ContentStatusInReview {
 		return nil, ErrLessonGameCourseInReview
 	}
+	effectiveLessonID, _, err := resolveDraftLesson(ctx, h.courseRepo, h.lessonRepo, course, cmd.LessonID, cmd.RequesterID, cmd.RequesterRole)
+	if err != nil {
+		return nil, err
+	}
+	cmd.LessonID = effectiveLessonID
 
 	game, err := h.gameRepo.FindByID(ctx, cmd.GameID)
 	if err != nil || game == nil || !isGameAccessible(game, cmd.RequesterID) {
@@ -201,6 +206,11 @@ func (h *UpdateLessonGameHandler) Handle(ctx context.Context, cmd UpdateLessonGa
 	if course.Status == entities.ContentStatusInReview {
 		return nil, ErrLessonGameCourseInReview
 	}
+	effectiveLessonID, _, err := resolveDraftLesson(ctx, h.courseRepo, h.lessonRepo, course, cmd.LessonID, cmd.RequesterID, cmd.RequesterRole)
+	if err != nil {
+		return nil, err
+	}
+	cmd.LessonID = effectiveLessonID
 
 	link, err := h.linkRepo.FindByLessonAndGame(ctx, cmd.LessonID, cmd.GameID)
 	if err != nil {
@@ -264,6 +274,11 @@ func (h *UnlinkLessonGameHandler) Handle(ctx context.Context, cmd UnlinkLessonGa
 	if course.Status == entities.ContentStatusInReview {
 		return ErrLessonGameCourseInReview
 	}
+	effectiveLessonID, _, err := resolveDraftLesson(ctx, h.courseRepo, h.lessonRepo, course, cmd.LessonID, cmd.RequesterID, cmd.RequesterRole)
+	if err != nil {
+		return err
+	}
+	cmd.LessonID = effectiveLessonID
 
 	link, err := h.linkRepo.FindByLessonAndGame(ctx, cmd.LessonID, cmd.GameID)
 	if err != nil {

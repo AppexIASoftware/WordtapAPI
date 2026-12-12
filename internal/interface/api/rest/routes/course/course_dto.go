@@ -57,6 +57,7 @@ type PublicCourseDTO struct {
 	WordsCount            int                    `json:"words_count"`
 	TotalEstimatedMinutes int                    `json:"total_estimated_minutes"`
 	Lessons               []PublicLessonDTO      `json:"lessons,omitempty"`
+	HasPendingDraft       bool                   `json:"has_pending_draft,omitempty"`
 	CreatedAt             time.Time              `json:"created_at"`
 	UpdatedAt             time.Time              `json:"updated_at"`
 }
@@ -163,6 +164,7 @@ func toCourseDetailDTO(c *entities.Course, includeLessons bool, includeDraftsAnd
 		WordsCount:            courseWords,
 		TotalEstimatedMinutes: totalMinutes,
 		Lessons:               publicLessons,
+		HasPendingDraft:       c.HasPendingDraft,
 		CreatedAt:             c.CreatedAt,
 		UpdatedAt:             c.UpdatedAt,
 	}

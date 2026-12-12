@@ -17,3 +17,12 @@ type LessonRepository interface {
 	SaveItem(ctx context.Context, item *entities.LessonItem) error
 	DeleteItem(ctx context.Context, lessonID, itemID string) error
 }
+
+// LessonDraftCloneRepository is an optional capability implemented by the MySQL
+// lesson repository: origin lookups for draft-clone lessons/items. Lookups are
+// scoped to the destination course/lesson because several clones (pending
+// draft, baseline snapshot) can share the same origin IDs.
+type LessonDraftCloneRepository interface {
+	FindByOriginID(ctx context.Context, originLessonID string, courseID string) (*entities.Lesson, error)
+	FindItemByOriginID(ctx context.Context, originItemID string, lessonID string) (*entities.LessonItem, error)
+}

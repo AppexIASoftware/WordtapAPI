@@ -34,10 +34,14 @@ type StudentSubscriptionDetail struct {
 }
 
 type StudentEntitlementSummary struct {
-	HasActiveSubscription bool                       `json:"has_active_subscription"`
-	Currency              string                     `json:"currency"`
-	CourseIDs             []string                   `json:"course_ids"`
-	Subscription          *StudentSubscriptionDetail `json:"subscription,omitempty"`
+	HasActiveSubscription bool     `json:"has_active_subscription"`
+	Currency              string   `json:"currency"`
+	CourseIDs             []string `json:"course_ids"`
+	// CoursePrices maps an owned course to the amount actually charged in its
+	// approved order (historical), so clients never show today's price to
+	// someone who already bought at a different one. PEN cents.
+	CoursePrices map[string]int             `json:"course_prices,omitempty"`
+	Subscription *StudentSubscriptionDetail `json:"subscription,omitempty"`
 }
 
 type AdminMonetizationCourseRow struct {
@@ -121,6 +125,32 @@ func (r *MySQLBillingRepository) ListStudentEntitlements(ctx context.Context, us
 	if ids == nil {
 		ids = []string{}
 	}
+	// Historical charged amount per owned course (latest approved PEN order).
+	coursePrices := make(map[string]int)
+	type paidPriceRow struct {
+		CourseID    string
+		AmountCents int
+	}
+	var paidRows []paidPriceRow
+	if err := r.db.WithContext(ctx).
+		Table("user_entitlements ue").
+		Select("COALESCE(ue.course_id, p.course_id) AS course_id, o.amount_cents AS amount_cents").
+		Joins("LEFT JOIN products p ON p.id = ue.product_id").
+		Joins("JOIN orders o ON o.id = ue.order_id").
+		Where("ue.user_id = ? AND ue.is_active = ? AND ue.entitlement_type = ? AND ue.starts_at <= ? AND (ue.ends_at IS NULL OR ue.ends_at > ?) AND o.status = ? AND o.currency = ?",
+			userID, true, entities.ProductTypeOneTimeCourse, now, now, entities.PaymentStatusApproved, entities.CurrencyPEN).
+		Order("o.created_at DESC").
+		Scan(&paidRows).Error; err != nil {
+		return nil, err
+	}
+	for _, row := range paidRows {
+		if row.CourseID == "" || row.AmountCents <= 0 {
+			continue
+		}
+		if _, exists := coursePrices[row.CourseID]; !exists {
+			coursePrices[row.CourseID] = row.AmountCents
+		}
+	}
 	var subDetail *StudentSubscriptionDetail
 	if sub {
 		var latest entities.Subscription
@@ -139,6 +169,7 @@ func (r *MySQLBillingRepository) ListStudentEntitlements(ctx context.Context, us
 		HasActiveSubscription: sub,
 		Currency:              entities.CurrencyPEN,
 		CourseIDs:             ids,
+		CoursePrices:          coursePrices,
 		Subscription:          subDetail,
 	}, nil
 }

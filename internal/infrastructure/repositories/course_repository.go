@@ -29,7 +29,7 @@ func (r *MySQLCourseRepository) Create(ctx context.Context, course *entities.Cou
 func (r *MySQLCourseRepository) FindByAuthor(ctx context.Context, authorID string) ([]entities.Course, error) {
 	courses := make([]entities.Course, 0)
 	err := r.db.WithContext(ctx).
-		Where("created_by = ? AND owner_type = ?", authorID, entities.OwnerTypeTeacher).
+		Where("created_by = ? AND owner_type = ? AND origin_course_id IS NULL", authorID, entities.OwnerTypeTeacher).
 		Preload("Author").
 		Preload("Category").
 		Preload("Lessons", func(db *gorm.DB) *gorm.DB {
@@ -71,7 +71,7 @@ func (r *MySQLCourseRepository) FindPublished(ctx context.Context) ([]entities.C
 // An empty status or ownerType leaves that dimension unfiltered.
 func (r *MySQLCourseRepository) FindAllByStatus(ctx context.Context, status entities.ContentStatus, ownerType entities.OwnerType) ([]entities.Course, error) {
 	courses := make([]entities.Course, 0)
-	query := r.db.WithContext(ctx)
+	query := r.db.WithContext(ctx).Where("origin_course_id IS NULL")
 	if status != "" {
 		query = query.Where("status = ?", status)
 	}
@@ -97,6 +97,7 @@ func (r *MySQLCourseRepository) FindAllByStatus(ctx context.Context, status enti
 func (r *MySQLCourseRepository) FindAll(ctx context.Context) ([]entities.Course, error) {
 	courses := make([]entities.Course, 0)
 	err := r.db.WithContext(ctx).
+		Where("origin_course_id IS NULL").
 		Preload("Author").
 		Preload("Category").
 		Preload("Lessons", func(db *gorm.DB) *gorm.DB {

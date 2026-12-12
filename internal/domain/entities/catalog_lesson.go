@@ -17,6 +17,9 @@ const (
 	ContentStatusInReview  ContentStatus = "in_review"
 	ContentStatusPublished ContentStatus = "published"
 	ContentStatusArchived  ContentStatus = "archived"
+	// ContentStatusSnapshot marks an internal baseline copy used only to diff
+	// later draft submissions; it is never listed or served to students.
+	ContentStatusSnapshot ContentStatus = "snapshot"
 )
 
 // LessonContentType defines lesson step content types.
@@ -49,29 +52,32 @@ func (c *ContentCategory) BeforeCreate(tx *gorm.DB) error {
 
 // Course represents a learning plan.
 type Course struct {
-	ID            string        `gorm:"type:varchar(36);primaryKey" json:"id"`
-	Title         string        `gorm:"type:varchar(180);not null" json:"title"`
-	Slug          string        `gorm:"type:varchar(200);uniqueIndex;not null" json:"slug"`
-	Description   *string       `gorm:"type:text" json:"description"`
-	AccessTier    AccessTier    `gorm:"type:varchar(20);default:'free';not null" json:"access_tier"`
-	PriceCents    int           `gorm:"default:1999;not null" json:"price_cents"`
-	Currency      string        `gorm:"type:char(3);default:'PEN';not null" json:"currency"`
-	Level         string        `gorm:"type:varchar(30);default:'beginner';not null" json:"level"`
-	Status        ContentStatus `gorm:"type:varchar(20);default:'draft';not null" json:"status"`
-	OwnerType     OwnerType     `gorm:"type:varchar(20);default:'teacher';not null;index" json:"owner_type"`
-	SortOrder     int           `gorm:"default:0;not null" json:"sort_order"`
-	CoverImageURL *string       `gorm:"type:text" json:"cover_image_url"`
-	CategoryID    *string       `gorm:"type:varchar(36);index" json:"category_id"`
-	SourceLang    string        `gorm:"type:varchar(10);default:'es';not null" json:"source_lang"`
-	TargetLang    string        `gorm:"type:varchar(10);default:'en';not null" json:"target_lang"`
-	CreatedBy     *string       `gorm:"type:varchar(36);index" json:"created_by"`
-	CreatedAt     time.Time     `json:"created_at"`
-	UpdatedAt     time.Time     `json:"updated_at"`
+	ID             string        `gorm:"type:varchar(36);primaryKey" json:"id"`
+	Title          string        `gorm:"type:varchar(180);not null" json:"title"`
+	Slug           string        `gorm:"type:varchar(200);uniqueIndex;not null" json:"slug"`
+	Description    *string       `gorm:"type:text" json:"description"`
+	AccessTier     AccessTier    `gorm:"type:varchar(20);default:'free';not null" json:"access_tier"`
+	PriceCents     int           `gorm:"default:1999;not null" json:"price_cents"`
+	Currency       string        `gorm:"type:char(3);default:'PEN';not null" json:"currency"`
+	Level          string        `gorm:"type:varchar(30);default:'beginner';not null" json:"level"`
+	Status         ContentStatus `gorm:"type:varchar(20);default:'draft';not null" json:"status"`
+	OwnerType      OwnerType     `gorm:"type:varchar(20);default:'teacher';not null;index" json:"owner_type"`
+	SortOrder      int           `gorm:"default:0;not null" json:"sort_order"`
+	CoverImageURL  *string       `gorm:"type:text" json:"cover_image_url"`
+	CategoryID     *string       `gorm:"type:varchar(36);index" json:"category_id"`
+	SourceLang     string        `gorm:"type:varchar(10);default:'es';not null" json:"source_lang"`
+	TargetLang     string        `gorm:"type:varchar(10);default:'en';not null" json:"target_lang"`
+	CreatedBy      *string       `gorm:"type:varchar(36);index" json:"created_by"`
+	OriginCourseID *string       `gorm:"type:varchar(36);index" json:"origin_course_id,omitempty"`
+	CreatedAt      time.Time     `json:"created_at"`
+	UpdatedAt      time.Time     `json:"updated_at"`
 
 	Author     *User            `gorm:"foreignKey:CreatedBy;constraint:OnDelete:SET NULL" json:"author,omitempty"`
 	Category   *ContentCategory `gorm:"foreignKey:CategoryID;constraint:OnDelete:SET NULL" json:"category,omitempty"`
 	Lessons    []Lesson         `gorm:"foreignKey:CourseID;constraint:OnDelete:CASCADE" json:"lessons,omitempty"`
 	WordsCount int              `gorm:"-" json:"-"`
+	// HasPendingDraft indicates a draft clone with unpublished content changes exists.
+	HasPendingDraft bool `gorm:"-" json:"has_pending_draft,omitempty"`
 }
 
 func (c *Course) BeforeCreate(tx *gorm.DB) error {
@@ -101,6 +107,7 @@ type Lesson struct {
 	AccessTier       AccessTier    `gorm:"type:varchar(20);default:'free';not null;index:idx_lessons_status_tier,priority:2" json:"access_tier"`
 	Status           ContentStatus `gorm:"type:varchar(20);default:'draft';not null;index:idx_lessons_status_tier,priority:1" json:"status"`
 	SortOrder        int           `gorm:"default:0;not null;index:idx_lessons_course_order,priority:2" json:"sort_order"`
+	OriginLessonID   *string       `gorm:"type:varchar(36);index" json:"origin_lesson_id,omitempty"`
 	EstimatedMinutes *int          `json:"estimated_minutes"`
 	CreatedAt        time.Time     `json:"created_at"`
 	UpdatedAt        time.Time     `json:"updated_at"`
@@ -127,6 +134,7 @@ type LessonItem struct {
 	ItemType          LessonContentType `gorm:"type:varchar(20);not null" json:"item_type"`
 	ContentText       *string           `gorm:"type:text" json:"content_text"`
 	SortOrder         int               `gorm:"default:0;not null;index:idx_items_lesson_order,priority:2" json:"sort_order"`
+	OriginItemID      *string           `gorm:"type:varchar(36);index" json:"origin_item_id,omitempty"`
 	IsRequired        bool              `gorm:"default:true;not null" json:"is_required"`
 
 	Lesson          *Lesson          `gorm:"foreignKey:LessonID;constraint:OnDelete:CASCADE" json:"lesson,omitempty"`
@@ -160,6 +168,7 @@ type CourseReviewRequest struct {
 	Status          CourseReviewStatus `gorm:"type:varchar(20);default:'pending';not null;index" json:"status"`
 	FeedbackNotes   *string            `gorm:"type:text" json:"feedback_notes"`
 	DiffSummary     string             `gorm:"type:text;not null" json:"diff_summary"`
+	DraftCourseID   *string            `gorm:"type:varchar(36);index" json:"draft_course_id,omitempty"`
 	ChangeSummary   *string            `gorm:"type:text" json:"change_summary"`
 	SubmittedAt     time.Time          `json:"submitted_at"`
 	ReviewedAt      *time.Time         `json:"reviewed_at"`

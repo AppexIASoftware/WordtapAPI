@@ -65,6 +65,15 @@ func (h *ListCourseLessonsHandler) Handle(ctx context.Context, query ListCourseL
 		}
 
 		lessons := course.Lessons
+		// Privileged viewers (owner/admin/reviewing moderator) see the pending
+		// draft clone lessons of a published course instead of the live ones.
+		if course.Status == entities.ContentStatusPublished && (isOwner || isAdmin || isModerator) {
+			if cloneRepo, ok := h.courseRepo.(repositories.CourseDraftCloneRepository); ok {
+				if draft, derr := cloneRepo.FindPendingDraft(ctx, course.ID); derr == nil && draft != nil {
+					lessons = draft.Lessons
+				}
+			}
+		}
 		if len(lessons) == 0 && h.lessonRepo != nil {
 			var err error
 			lessons, err = h.lessonRepo.FindByCourseID(ctx, query.CourseID)

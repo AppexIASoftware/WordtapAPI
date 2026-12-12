@@ -39,15 +39,22 @@ func (h *GetCourseDetailHandler) Handle(ctx context.Context, query GetCourseDeta
 		return nil, ErrCourseNotFound
 	}
 
+	isOwner := access.EffectiveOwnerType(course) == entities.OwnerTypeTeacher &&
+		query.RequesterID != "" && course.CreatedBy != nil && *course.CreatedBy == query.RequesterID
+	isAdmin := query.RequesterRole == entities.RoleAdmin
+	isModerator := query.RequesterRole == entities.RoleModerator &&
+		(course.Status == entities.ContentStatusInReview || access.EffectiveOwnerType(course) == entities.OwnerTypePlatform)
 	if course.Status != entities.ContentStatusPublished {
-		isOwner := access.EffectiveOwnerType(course) == entities.OwnerTypeTeacher &&
-			query.RequesterID != "" && course.CreatedBy != nil && *course.CreatedBy == query.RequesterID
-		isAdmin := query.RequesterRole == entities.RoleAdmin
-		isModerator := query.RequesterRole == entities.RoleModerator &&
-			(course.Status == entities.ContentStatusInReview || access.EffectiveOwnerType(course) == entities.OwnerTypePlatform)
 		if !isOwner && !isAdmin && !isModerator {
 			return nil, ErrCourseAccessDenied
 		}
+	}
+
+	// Privileged viewers (owner teacher, admin, reviewing moderator) see the
+	// pending draft clone overlay; students keep seeing only what is published.
+	if course.Status == entities.ContentStatusPublished && (isOwner || isAdmin || isModerator) {
+		overlaid := withPendingDraft(ctx, h.courseRepo, *course)
+		course = &overlaid
 	}
 
 	return course, nil

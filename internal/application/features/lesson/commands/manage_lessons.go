@@ -87,15 +87,23 @@ func (h *CreateLessonHandler) Handle(ctx context.Context, cmd CreateLessonComman
 		return nil, err
 	}
 
+	effectiveCourse, err := ensureDraftClone(ctx, h.courseRepo, course, cmd.RequesterID, cmd.RequesterRole)
+	if err != nil {
+		return nil, err
+	}
+	if effectiveCourse.Status == entities.ContentStatusInReview {
+		return nil, apperrors.New("Los cambios ya están en revisión: no puedes seguir editando hasta que el administrador decida.")
+	}
+
 	lessonStatus := entities.ContentStatusDraft
-	if course.Status == entities.ContentStatusPublished &&
+	if effectiveCourse.Status == entities.ContentStatusPublished &&
 		courseAccess.EffectiveOwnerType(course) == entities.OwnerTypePlatform {
 		lessonStatus = entities.ContentStatusPublished
 	}
 
 	lesson := &entities.Lesson{
 		ID:               uuid.NewString(),
-		CourseID:         cmd.CourseID,
+		CourseID:         effectiveCourse.ID,
 		Title:            title,
 		Slug:             slugifyLesson(title),
 		Description:      cmd.Description,
@@ -154,6 +162,17 @@ func (h *UpdateLessonHandler) Handle(ctx context.Context, cmd UpdateLessonComman
 
 	if err := ensureCourseEditable(course, cmd.RequesterID, cmd.RequesterRole, "No tienes permisos para actualizar esta lección."); err != nil {
 		return nil, err
+	}
+
+	resolvedLessonID, _, err := resolveDraftLesson(ctx, h.courseRepo, h.lessonRepo, course, cmd.LessonID, cmd.RequesterID, cmd.RequesterRole)
+	if err != nil {
+		return nil, err
+	}
+	if resolvedLessonID != cmd.LessonID {
+		lesson, err = h.lessonRepo.FindByID(ctx, resolvedLessonID)
+		if err != nil {
+			return nil, fmt.Errorf("lesson not found: %w", err)
+		}
 	}
 
 	if cmd.Title != nil {
@@ -218,7 +237,12 @@ func (h *DeleteLessonHandler) Handle(ctx context.Context, cmd DeleteLessonComman
 		return err
 	}
 
-	return h.lessonRepo.Delete(ctx, cmd.LessonID)
+	resolvedLessonID, _, err := resolveDraftLesson(ctx, h.courseRepo, h.lessonRepo, course, cmd.LessonID, cmd.RequesterID, cmd.RequesterRole)
+	if err != nil {
+		return err
+	}
+
+	return h.lessonRepo.Delete(ctx, resolvedLessonID)
 }
 
 // --- Save Lesson Item (Card/Step) ---
@@ -272,6 +296,23 @@ func (h *SaveLessonItemHandler) Handle(ctx context.Context, cmd SaveLessonItemCo
 		return nil, err
 	}
 
+	resolvedLessonID, _, err := resolveDraftLesson(ctx, h.courseRepo, h.lessonRepo, course, cmd.LessonID, cmd.RequesterID, cmd.RequesterRole)
+	if err != nil {
+		return nil, err
+	}
+	if resolvedLessonID != cmd.LessonID {
+		lesson, err = h.lessonRepo.FindByID(ctx, resolvedLessonID)
+		if err != nil {
+			return nil, fmt.Errorf("lesson not found: %w", err)
+		}
+	}
+
+	resolvedItemID, err := resolveDraftItem(ctx, h.lessonRepo, resolvedLessonID, cmd.ItemID)
+	if err != nil {
+		return nil, err
+	}
+	originItemID := resolveOriginItemID(ctx, h.lessonRepo, lesson, resolvedLessonID, cmd.ItemID, resolvedItemID)
+
 	if h.bankRepo != nil && cmd.ContentBankItemID != nil && strings.TrimSpace(*cmd.ContentBankItemID) != "" {
 		bankItem, err := h.bankRepo.FindItemByID(ctx, strings.TrimSpace(*cmd.ContentBankItemID))
 		if err != nil || bankItem == nil {
@@ -287,7 +328,7 @@ func (h *SaveLessonItemHandler) Handle(ctx context.Context, cmd SaveLessonItemCo
 	if cmd.ContentBankItemID != nil && strings.TrimSpace(*cmd.ContentBankItemID) != "" {
 		bankID := strings.TrimSpace(*cmd.ContentBankItemID)
 		for _, existing := range lesson.Items {
-			if existing.ID == cmd.ItemID {
+			if existing.ID == resolvedItemID {
 				continue
 			}
 			if existing.ContentBankItemID != nil && strings.TrimSpace(*existing.ContentBankItemID) == bankID {
@@ -296,7 +337,7 @@ func (h *SaveLessonItemHandler) Handle(ctx context.Context, cmd SaveLessonItemCo
 		}
 	}
 
-	itemID := cmd.ItemID
+	itemID := resolvedItemID
 	if itemID == "" {
 		itemID = uuid.NewString()
 	}
@@ -308,11 +349,12 @@ func (h *SaveLessonItemHandler) Handle(ctx context.Context, cmd SaveLessonItemCo
 
 	item := &entities.LessonItem{
 		ID:                itemID,
-		LessonID:          cmd.LessonID,
+		LessonID:          resolvedLessonID,
 		ContentBankItemID: cmd.ContentBankItemID,
 		ItemType:          itemType,
 		ContentText:       cmd.ContentText,
 		SortOrder:         cmd.SortOrder,
+		OriginItemID:      originItemID,
 		IsRequired:        cmd.IsRequired,
 	}
 
@@ -362,5 +404,14 @@ func (h *DeleteLessonItemHandler) Handle(ctx context.Context, cmd DeleteLessonIt
 		return err
 	}
 
-	return h.lessonRepo.DeleteItem(ctx, cmd.LessonID, cmd.ItemID)
+	resolvedLessonID, _, err := resolveDraftLesson(ctx, h.courseRepo, h.lessonRepo, course, cmd.LessonID, cmd.RequesterID, cmd.RequesterRole)
+	if err != nil {
+		return err
+	}
+	resolvedItemID, err := resolveDraftItem(ctx, h.lessonRepo, resolvedLessonID, cmd.ItemID)
+	if err != nil {
+		return err
+	}
+
+	return h.lessonRepo.DeleteItem(ctx, resolvedLessonID, resolvedItemID)
 }

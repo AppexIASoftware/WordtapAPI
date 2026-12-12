@@ -25,5 +25,9 @@ func (h *ListTeacherCoursesHandler) Handle(ctx context.Context, query ListTeache
 		return nil, errors.New("author id is required")
 	}
 
-	return h.courseRepo.FindByAuthor(ctx, query.AuthorID)
+	courses, err := h.courseRepo.FindByAuthor(ctx, query.AuthorID)
+	if err != nil {
+		return nil, err
+	}
+	return withPendingDrafts(ctx, h.courseRepo, courses), nil
 }
