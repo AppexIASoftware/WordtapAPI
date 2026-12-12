@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -383,7 +384,7 @@ func (r *MySQLUserRepository) RecordGameVictory(ctx context.Context, params doma
 				if err := tx.Clauses(clause.OnConflict{
 					Columns: []clause.Column{{Name: "user_id"}, {Name: "lesson_id"}, {Name: "teacher_game_id"}},
 					DoUpdates: clause.Assignments(map[string]any{
-						"stars_earned": gorm.Expr("GREATEST(stars_earned, ?)", params.StarsEarned),
+						"stars_earned": params.StarsEarned,
 						"completed_at": now,
 					}),
 				}).Create(&ulg).Error; err != nil {
@@ -437,16 +438,52 @@ func (r *MySQLUserRepository) RecordGameVictory(ctx context.Context, params doma
 			}
 		}
 
+		awardedPoints := params.StarsEarned * 10
+		if awardedPoints == 0 {
+			awardedPoints = 5
+		}
+		pointsEarnedForResult := awardedPoints
+		countAsNewGame := true
 		if params.TeacherGameID != "" {
+			var gameRow struct {
+				RewardXP int `gorm:"column:reward_xp"`
+			}
+			rewardErr := tx.Model(&entities.TeacherGame{}).
+				Select("reward_xp").
+				Where("id = ?", params.TeacherGameID).
+				Take(&gameRow).Error
+			if rewardErr != nil && !errors.Is(rewardErr, gorm.ErrRecordNotFound) {
+				return rewardErr
+			}
+
+			var existing entities.UserGameCompletion
+			existingErr := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+				Where("user_id = ? AND teacher_game_id = ?", params.UserID, params.TeacherGameID).
+				Take(&existing).Error
+			if existingErr != nil && !errors.Is(existingErr, gorm.ErrRecordNotFound) {
+				return existingErr
+			}
+			isNewCompletion := errors.Is(existingErr, gorm.ErrRecordNotFound)
+			prevBestXP := 0
+			if !isNewCompletion {
+				prevBestXP = existing.BestXP
+			}
+			obtainedXP, deltaXP, newBestXP := completionReplacement(prevBestXP, gameRow.RewardXP, params.StarsEarned)
+			awardedPoints = deltaXP
+			pointsEarnedForResult = obtainedXP
+			countAsNewGame = isNewCompletion
+
 			completion := entities.UserGameCompletion{
 				UserID:         params.UserID,
 				TeacherGameID:  params.TeacherGameID,
 				StarsEarned:    params.StarsEarned,
+				BestXP:         newBestXP,
 				TimesCompleted: 1,
 				CompletedAt:    now,
 			}
 			assignments := map[string]any{
-				"stars_earned":    gorm.Expr("GREATEST(stars_earned, ?)", params.StarsEarned),
+				"stars_earned":    params.StarsEarned,
+				"best_xp":         newBestXP,
 				"times_completed": gorm.Expr("times_completed + 1"),
 				"updated_at":      now,
 			}
@@ -463,7 +500,7 @@ func (r *MySQLUserRepository) RecordGameVictory(ctx context.Context, params doma
 			}
 		}
 
-		stats.RecordVictory(params.StarsEarned, params.WordsPracticed, now)
+		stats.RecordVictoryWithPoints(params.StarsEarned, params.WordsPracticed, now, awardedPoints, countAsNewGame)
 		if err := tx.Save(stats).Error; err != nil {
 			return err
 		}
@@ -482,18 +519,19 @@ func (r *MySQLUserRepository) RecordGameVictory(ctx context.Context, params doma
 			First(&daily).Error; err != nil {
 			return err
 		}
-		points := params.StarsEarned * 10
-		if points == 0 {
-			points = 5
-		}
+		points := awardedPoints
 		daily.MinutesStudied += 2
 		daily.QuestionsAnswered += params.WordsPracticed
 		daily.CorrectAnswers += params.WordsPracticed
 		daily.PointsEarned += points
+		if daily.PointsEarned < 0 {
+			daily.PointsEarned = 0
+		}
 		if err := tx.Save(&daily).Error; err != nil {
 			return err
 		}
 
+		res.PointsEarned = pointsEarnedForResult
 		res.TotalStars = stats.TotalStars
 		res.TotalPoints = stats.TotalPoints
 		res.CurrentStreakDays = stats.CurrentStreakDays
@@ -508,6 +546,25 @@ func (r *MySQLUserRepository) RecordGameVictory(ctx context.Context, params doma
 		return nil, err
 	}
 	return res, nil
+}
+
+// completionReplacement returns the XP obtained in this win, the delta against
+// the previously stored value, and the new stored value: always the latest
+// result (scaled by stars over the game's reward, base 30 when unset matching
+// the legacy stars*10 formula), even when it lowers the stored score.
+func completionReplacement(prevBestXP int, rewardXP int, starsEarned int) (obtainedXP int, deltaXP int, newBestXP int) {
+	stars := starsEarned
+	if stars < 0 {
+		stars = 0
+	} else if stars > 3 {
+		stars = 3
+	}
+	base := rewardXP
+	if base <= 0 {
+		base = 30
+	}
+	scaled := int(math.Round(float64(base*stars) / 3))
+	return scaled, scaled - prevBestXP, scaled
 }
 
 func (r *MySQLUserRepository) GetCompletedLessonIDs(ctx context.Context, userID string) ([]string, error) {

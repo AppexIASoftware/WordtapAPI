@@ -201,18 +201,35 @@ func (s *UserLearningStats) NextLivesResetAt() time.Time {
 }
 
 func (s *UserLearningStats) RecordVictory(starsEarned int, wordsPracticed int, now time.Time) {
+	clampedStars := starsEarned
+	if clampedStars < 0 {
+		clampedStars = 0
+	} else if clampedStars > 3 {
+		clampedStars = 3
+	}
+	points := clampedStars * 10
+	if points == 0 {
+		points = 5
+	}
+	s.RecordVictoryWithPoints(starsEarned, wordsPracticed, now, points, true)
+}
+
+// RecordVictoryWithPoints registers a victory with an explicit points award.
+// countGame already completed games only when true (distinct games, not replays).
+func (s *UserLearningStats) RecordVictoryWithPoints(starsEarned int, wordsPracticed int, now time.Time, points int, countGame bool) {
 	if starsEarned < 0 {
 		starsEarned = 0
 	} else if starsEarned > 3 {
 		starsEarned = 3
 	}
 	s.TotalStars += starsEarned
-	points := starsEarned * 10
-	if points == 0 {
-		points = 5
-	}
 	s.TotalPoints += points
-	s.GamesCompleted++
+	if s.TotalPoints < 0 {
+		s.TotalPoints = 0
+	}
+	if countGame {
+		s.GamesCompleted++
+	}
 	if wordsPracticed > 0 {
 		s.WordsLearned += wordsPracticed
 	}

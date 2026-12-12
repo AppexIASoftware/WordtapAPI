@@ -52,6 +52,7 @@ type RecordProgressParams struct {
 type RecordProgressResult struct {
 	LessonCompleted   bool `json:"lesson_completed"`
 	StarsEarned       int  `json:"stars_earned"`
+	PointsEarned      int  `json:"points_earned"`
 	TotalStars        int  `json:"total_stars"`
 	TotalPoints       int  `json:"total_points"`
 	CurrentStreakDays int  `json:"current_streak_days"`

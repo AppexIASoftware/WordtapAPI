@@ -48,6 +48,7 @@ type UserGameCompletion struct {
 	TeacherGameID  string    `gorm:"type:varchar(36);not null;uniqueIndex:uq_user_game_completions,priority:2;index" json:"teacher_game_id"`
 	ClassroomID    *string   `gorm:"type:varchar(36);index" json:"classroom_id,omitempty"`
 	StarsEarned    int       `gorm:"default:0;not null" json:"stars_earned"`
+	BestXP         int       `gorm:"default:0;not null" json:"best_xp"`
 	TimesCompleted int       `gorm:"default:0;not null" json:"times_completed"`
 	CompletedAt    time.Time `gorm:"not null" json:"completed_at"`
 	CreatedAt      time.Time `json:"created_at"`
