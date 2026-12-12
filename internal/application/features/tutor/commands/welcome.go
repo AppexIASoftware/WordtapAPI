@@ -68,16 +68,11 @@ func (h *WelcomeHandler) Handle(ctx context.Context, cmd WelcomeCommand) (Reply,
 	level := resolveLearningLevel(profile.LearningLevel)
 	cacheKey := level + "|" + normalizeCacheText(topic)
 	return h.cache.do(ctx, cacheKey, func(callCtx context.Context) (Reply, error) {
-		var maxOut int
 		if !hasQuota {
 			return Reply{}, ErrUnavailable
 		}
-		res, authErr := h.quota.AuthorizeAndReserveTurn(callCtx, cmd.UserID)
-		if authErr != nil {
-			return Reply{}, authErr
-		}
-		resolved = res
-		maxOut = res.Policy.MaxOutputTokens
+		// Greeting is free: shared cache, never reserves a turn.
+		maxOut := resolved.Policy.MaxOutputTokens
 		reply, callErr := h.provider.Reply(callCtx, Turn{
 			Level:           level,
 			Topic:           topic,

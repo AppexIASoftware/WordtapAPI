@@ -174,6 +174,27 @@ func (r *MySQLTutorUsageRepository) ReserveTurn(ctx context.Context, userID, dat
 	})
 }
 
+// ReleaseTurn refunds one reserved turn from both the student and global counters.
+func (r *MySQLTutorUsageRepository) ReleaseTurn(ctx context.Context, userID, dateUTC string) error {
+	if r == nil || r.db == nil {
+		return nil
+	}
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		now := time.Now().UTC()
+		for _, id := range []string{userID, globalUsageUserID} {
+			if err := tx.Model(&entities.TutorDailyUsage{}).
+				Where("user_id = ? AND usage_date = ?", id, dateUTC).
+				Updates(map[string]any{
+					"turns_used": gorm.Expr("GREATEST(turns_used - 1, 0)"),
+					"updated_at": now,
+				}).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 func (r *MySQLTutorUsageRepository) ReserveSpeech(ctx context.Context, userID, dateUTC string, tier entities.TutorTierPolicy, policy entities.TutorPolicy) error {
 	// Speech has no per-user limit: only the shared global cap is enforced, so the
 	// student's row is not touched (its speech_used counter was write-only).

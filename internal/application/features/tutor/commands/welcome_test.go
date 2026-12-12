@@ -194,3 +194,18 @@ func TestWelcomeValidatesInputAndRequiresQuotaOnMiss(t *testing.T) {
 		t.Fatalf("provider must not be called without quota, calls=%d", got)
 	}
 }
+
+func TestWelcomeGreetingDoesNotReserveTurn(t *testing.T) {
+	profiles := stubProfileReader{levels: map[string]string{"u1": "beginner"}}
+	provider := &stubWelcomeProvider{}
+	store := newMemQuotaStore()
+	handler := NewWelcomeHandler(profiles, provider).WithQuotaGuard(NewQuotaGuard(stubQuotaSettingReader{}, store))
+
+	if _, err := handler.Handle(context.Background(), WelcomeCommand{UserID: "u1", Topic: "Travel"}); err != nil {
+		t.Fatalf("welcome failed: %v", err)
+	}
+	today := time.Now().UTC().Format("2006-01-02")
+	if used, _ := store.GetStudentTurnsUsed(context.Background(), "u1", today); used != 0 {
+		t.Fatalf("expected greeting to be free, used=%d", used)
+	}
+}

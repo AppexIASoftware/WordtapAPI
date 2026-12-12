@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/AppexIASoftware/WordtapAPI/internal/domain/entities"
 )
@@ -13,11 +14,15 @@ import (
 type stubTurnProvider struct {
 	calls atomic.Int32
 	last  Turn
+	err   error
 }
 
 func (p *stubTurnProvider) Reply(_ context.Context, turn Turn) (Reply, error) {
 	p.calls.Add(1)
 	p.last = turn
+	if p.err != nil {
+		return Reply{}, p.err
+	}
 	return Reply{
 		Message:       "Let's practice " + turn.Message,
 		Correction:    "",
@@ -191,5 +196,28 @@ func TestSendTurnLearnerContextAndStarterIsolation(t *testing.T) {
 	}
 	if provider.last.Learner == nil || provider.last.Learner.FirstName != "Ana" {
 		t.Fatalf("expected profile fields to still populate on fallback, got %+v", provider.last.Learner)
+	}
+}
+
+func TestSendTurnReleasesReservedTurnOnProviderFailure(t *testing.T) {
+	profiles := stubProfileReader{levels: map[string]string{"u1": "beginner"}}
+	store := newMemQuotaStore()
+	guard := NewQuotaGuard(stubQuotaSettingReader{}, store)
+	today := time.Now().UTC().Format("2006-01-02")
+
+	failing := NewSendTurnHandler(profiles, &stubTurnProvider{err: errors.New("provider down")}).WithQuotaGuard(guard)
+	if _, err := failing.Handle(context.Background(), SendTurnCommand{UserID: "u1", Message: "Hello"}); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("expected ErrUnavailable on provider failure, got %v", err)
+	}
+	if used, _ := store.GetStudentTurnsUsed(context.Background(), "u1", today); used != 0 {
+		t.Fatalf("expected failed turn to be released, used=%d", used)
+	}
+
+	ok := NewSendTurnHandler(profiles, &stubTurnProvider{}).WithQuotaGuard(guard)
+	if _, err := ok.Handle(context.Background(), SendTurnCommand{UserID: "u1", Message: "Hello again"}); err != nil {
+		t.Fatalf("expected success, got %v", err)
+	}
+	if used, _ := store.GetStudentTurnsUsed(context.Background(), "u1", today); used != 1 {
+		t.Fatalf("expected delivered reply to cost exactly 1 turn, used=%d", used)
 	}
 }

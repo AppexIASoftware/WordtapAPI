@@ -48,6 +48,7 @@ type QuotaStore interface {
 	ResolveStudentAccess(ctx context.Context, userID string) (entities.TutorAccessProfile, error)
 	GetStudentTurnsUsed(ctx context.Context, userID, dateUTC string) (int, error)
 	ReserveTurn(ctx context.Context, userID, dateUTC string, tier entities.TutorTierPolicy, policy entities.TutorPolicy) error
+	ReleaseTurn(ctx context.Context, userID, dateUTC string) error
 	ReserveSpeech(ctx context.Context, userID, dateUTC string, tier entities.TutorTierPolicy, policy entities.TutorPolicy) error
 	ReserveImprovement(ctx context.Context, userID, dateUTC string, limit int) error
 }
@@ -206,6 +207,14 @@ func (g *QuotaGuard) AuthorizeAndReserveTurn(ctx context.Context, userID string)
 		return res, err
 	}
 	return res, nil
+}
+
+// ReleaseTurn refunds a reserved turn (e.g. provider failure after reservation).
+func (g *QuotaGuard) ReleaseTurn(ctx context.Context, userID, dateUTC string) error {
+	if g == nil || g.store == nil {
+		return nil
+	}
+	return g.store.ReleaseTurn(ctx, userID, dateUTC)
 }
 
 func (g *QuotaGuard) AuthorizeSpeechRequest(ctx context.Context, userID, voiceID string) (ResolvedTutorAccess, error) {

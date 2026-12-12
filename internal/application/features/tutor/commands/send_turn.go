@@ -182,6 +182,8 @@ func (h *SendTurnHandler) executeTurn(ctx context.Context, userID string, turn T
 	turn.MaxOutputTokens = resolved.Policy.MaxOutputTokens
 	reply, err := h.provider.Reply(ctx, turn)
 	if err != nil {
+		// Only delivered replies cost a turn.
+		_ = h.quota.ReleaseTurn(ctx, userID, resolved.DateUTC)
 		return Reply{}, ErrUnavailable
 	}
 	return reply, nil

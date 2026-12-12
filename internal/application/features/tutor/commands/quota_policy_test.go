@@ -79,6 +79,14 @@ func (m *memQuotaStore) ReserveTurn(_ context.Context, userID, dateUTC string, t
 	return nil
 }
 
+func (m *memQuotaStore) ReleaseTurn(_ context.Context, userID, dateUTC string) error {
+	u := m.getOrCreate(userID, dateUTC)
+	if u.TurnsUsed > 0 {
+		u.TurnsUsed--
+	}
+	return nil
+}
+
 func (m *memQuotaStore) ReserveSpeech(_ context.Context, userID, dateUTC string, tier entities.TutorTierPolicy, policy entities.TutorPolicy) error {
 	if !tier.CloudVoiceEnabled {
 		return ErrTTSNativeOnly

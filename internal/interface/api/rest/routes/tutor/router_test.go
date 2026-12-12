@@ -104,6 +104,13 @@ func (s *stubRouterQuotaStore) ReserveTurn(_ context.Context, userID, _ string, 
 	return nil
 }
 
+func (s *stubRouterQuotaStore) ReleaseTurn(_ context.Context, userID, _ string) error {
+	if s.turnsByUser[userID] > 0 {
+		s.turnsByUser[userID]--
+	}
+	return nil
+}
+
 func (s *stubRouterQuotaStore) ReserveSpeech(_ context.Context, _, _ string, _ entities.TutorTierPolicy, _ entities.TutorPolicy) error {
 	if s.speechMisses >= s.total {
 		return commands.ErrGlobalQuotaExhausted
@@ -276,9 +283,10 @@ func TestWelcomeCachesLevelTopicAndEnforcesAuthAndBudget(t *testing.T) {
 		t.Fatalf("cached welcome: status=%d calls=%d body=%s", cached.Code, len(provider.calls), cached.Body)
 	}
 
+	// Greetings are free: a cache miss on a new topic generates without reserving a turn.
 	miss := postWelcome(e, `{"topic":"Food"}`, "learner-2", "student")
-	if miss.Code != 429 || len(provider.calls) != 1 {
-		t.Fatalf("budget on miss: status=%d calls=%d body=%s", miss.Code, len(provider.calls), miss.Body)
+	if miss.Code != 200 || len(provider.calls) != 2 {
+		t.Fatalf("free greeting on miss: status=%d calls=%d body=%s", miss.Code, len(provider.calls), miss.Body)
 	}
 }
 
