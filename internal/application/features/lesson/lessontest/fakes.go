@@ -109,6 +109,9 @@ func (f *FakeGameRepo) Delete(context.Context, string) error                { re
 func (f *FakeGameRepo) CountLessonUsage(_ context.Context, gameID string) (int, error) {
 	return f.Usage[gameID], nil
 }
+func (f *FakeGameRepo) CountCompletions(_ context.Context, gameID string) (int, error) {
+	return 0, nil
+}
 func (f *FakeGameRepo) NextSortOrder(_ context.Context, _ entities.AccessTier, _ string, _ bool, _ bool) (int, error) {
 	return 10, nil
 }

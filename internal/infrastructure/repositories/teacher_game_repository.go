@@ -190,8 +190,27 @@ func (r *MySQLTeacherGameRepository) fillUsage(ctx context.Context, games []enti
 		return err
 	}
 
+	var completionRows []struct {
+		GameID string `gorm:"column:teacher_game_id"`
+		Count  int64  `gorm:"column:count"`
+	}
+	if err := r.db.WithContext(ctx).
+		Table("user_game_completions").
+		Select("teacher_game_id, COUNT(*) AS count").
+		Where("teacher_game_id IN ?", ids).
+		Group("teacher_game_id").
+		Scan(&completionRows).Error; err != nil {
+		return err
+	}
+	completions := make(map[string]int, len(completionRows))
+	for _, row := range completionRows {
+		completions[row.GameID] = int(row.Count)
+	}
+
 	for i := range games {
 		games[i].UsageCount = usage[games[i].ID]
+		games[i].CompletionsCount = completions[games[i].ID]
+		games[i].HasProgress = games[i].CompletionsCount > 0
 	}
 	return nil
 }
@@ -277,4 +296,15 @@ func (r *MySQLTeacherGameRepository) UpdateSortOrders(ctx context.Context, updat
 // CountLessonUsage counts how many lessons use an activity.
 func (r *MySQLTeacherGameRepository) CountLessonUsage(ctx context.Context, gameID string) (int, error) {
 	return countLessonGamesByGameID(ctx, r.db, gameID)
+}
+
+// CountCompletions counts distinct students with recorded completion progress
+// for a game, across catalog/classroom completions and lesson completions.
+func (r *MySQLTeacherGameRepository) CountCompletions(ctx context.Context, gameID string) (int, error) {
+	var count int64
+	err := r.db.WithContext(ctx).Raw(
+		"SELECT COUNT(*) FROM (SELECT user_id FROM user_game_completions WHERE teacher_game_id = ? UNION SELECT user_id FROM user_lesson_games WHERE teacher_game_id = ?) AS u",
+		gameID, gameID,
+	).Scan(&count).Error
+	return int(count), err
 }

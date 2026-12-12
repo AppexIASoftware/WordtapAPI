@@ -15,6 +15,13 @@ type DeleteTeacherGameCommand struct {
 	TeacherID string
 }
 
+// DeleteTeacherGameResult informa si la actividad se archivó en lugar de borrarse.
+type DeleteTeacherGameResult struct {
+	Archived         bool `json:"archived"`
+	UsageCount       int  `json:"usage_count"`
+	CompletionsCount int  `json:"completions_count"`
+}
+
 type DeleteTeacherGameHandler struct {
 	gameRepo repositories.TeacherGameRepository
 }
@@ -23,42 +30,53 @@ func NewDeleteTeacherGameHandler(gameRepo repositories.TeacherGameRepository) *D
 	return &DeleteTeacherGameHandler{gameRepo: gameRepo}
 }
 
-// Handle deletes a teacher's own activity. If the activity is linked
-// to lessons it is archived instead of deleted, to preserve those links.
-func (h *DeleteTeacherGameHandler) Handle(ctx context.Context, cmd DeleteTeacherGameCommand) error {
+// Handle deletes a teacher's own activity. If the activity is linked to
+// lessons or already has student completion progress it is archived instead
+// of deleted, to preserve those links and records.
+func (h *DeleteTeacherGameHandler) Handle(ctx context.Context, cmd DeleteTeacherGameCommand) (*DeleteTeacherGameResult, error) {
 	if cmd.TeacherID == "" {
-		return errors.New("el identificador del docente es obligatorio")
+		return nil, errors.New("el identificador del docente es obligatorio")
 	}
 	if cmd.GameID == "" {
-		return errors.New("el identificador del juego es obligatorio")
+		return nil, errors.New("el identificador del juego es obligatorio")
 	}
 
 	game, err := h.gameRepo.FindByID(ctx, cmd.GameID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if game == nil {
-		return apperrors.New("No se encontró la actividad.")
+		return nil, apperrors.New("No se encontró la actividad.")
 	}
 	if game.OwnerType == entities.OwnerTypePlatform {
-		return apperrors.New("Solo puedes eliminar tus propias actividades.")
+		return nil, apperrors.New("Solo puedes eliminar tus propias actividades.")
 	}
 	if game.TeacherID != cmd.TeacherID {
-		return apperrors.New("No tienes permisos para eliminar esta actividad.")
+		return nil, apperrors.New("No tienes permisos para eliminar esta actividad.")
 	}
 
 	usage, err := h.gameRepo.CountLessonUsage(ctx, cmd.GameID)
 	if err != nil {
-		return err
+		return nil, err
+	}
+	completions, err := h.gameRepo.CountCompletions(ctx, cmd.GameID)
+	if err != nil {
+		return nil, err
 	}
 
-	// If the activity is active and linked to lessons, archive it first
-	// as a safeguard. If it is already archived, the teacher confirms permanent deletion.
-	if game.IsActive && usage > 0 {
+	// Active activities with lesson links or student progress are archived
+	// first. If already archived, the teacher confirms permanent deletion.
+	if game.IsActive && (usage > 0 || completions > 0) {
 		game.IsActive = false
 		game.UpdatedAt = time.Now()
-		return h.gameRepo.Update(ctx, game)
+		if err := h.gameRepo.Update(ctx, game); err != nil {
+			return nil, err
+		}
+		return &DeleteTeacherGameResult{Archived: true, UsageCount: usage, CompletionsCount: completions}, nil
 	}
 
-	return h.gameRepo.Delete(ctx, cmd.GameID)
+	if err := h.gameRepo.Delete(ctx, cmd.GameID); err != nil {
+		return nil, err
+	}
+	return &DeleteTeacherGameResult{Archived: false, UsageCount: usage, CompletionsCount: completions}, nil
 }

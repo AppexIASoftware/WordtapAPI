@@ -81,6 +81,8 @@ func formatTeacherGameDTO(g *entities.TeacherGame) map[string]any {
 		"is_active":               g.IsActive,
 		"completed":               g.Completed,
 		"completed_stars":         g.CompletedStars,
+		"has_progress":            g.HasProgress,
+		"completions_count":       g.CompletionsCount,
 		"created_at":              g.CreatedAt.Format("02/01/2006"),
 	}
 }

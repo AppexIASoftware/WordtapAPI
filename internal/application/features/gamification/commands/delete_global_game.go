@@ -17,8 +17,9 @@ type DeleteGlobalGameCommand struct {
 // DeleteGlobalGameResult informa si la actividad se archivó en lugar de borrarse
 // y cuántas lecciones la usan.
 type DeleteGlobalGameResult struct {
-	Archived   bool
-	UsageCount int
+	Archived         bool `json:"archived"`
+	UsageCount       int  `json:"usage_count"`
+	CompletionsCount int  `json:"completions_count"`
 }
 
 type DeleteGlobalGameHandler struct {
@@ -55,18 +56,22 @@ func (h *DeleteGlobalGameHandler) Handle(ctx context.Context, cmd DeleteGlobalGa
 	if err != nil {
 		return nil, err
 	}
+	completions, err := h.gameRepo.CountCompletions(ctx, cmd.GameID)
+	if err != nil {
+		return nil, err
+	}
 
-	if usage > 0 {
+	if usage > 0 || completions > 0 {
 		game.IsActive = false
 		game.UpdatedAt = time.Now()
 		if err := h.gameRepo.Update(ctx, game); err != nil {
 			return nil, err
 		}
-		return &DeleteGlobalGameResult{Archived: true, UsageCount: usage}, nil
+		return &DeleteGlobalGameResult{Archived: true, UsageCount: usage, CompletionsCount: completions}, nil
 	}
 
 	if err := h.gameRepo.Delete(ctx, cmd.GameID); err != nil {
 		return nil, err
 	}
-	return &DeleteGlobalGameResult{Archived: false, UsageCount: 0}, nil
+	return &DeleteGlobalGameResult{Archived: false, UsageCount: usage, CompletionsCount: completions}, nil
 }

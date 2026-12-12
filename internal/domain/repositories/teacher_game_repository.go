@@ -26,6 +26,7 @@ type TeacherGameRepository interface {
 	Update(ctx context.Context, game *entities.TeacherGame) error
 	Delete(ctx context.Context, id string) error
 	CountLessonUsage(ctx context.Context, gameID string) (int, error)
+	CountCompletions(ctx context.Context, gameID string) (int, error)
 	// NextSortOrder returns the next free position in the global or teacher scope.
 	NextSortOrder(ctx context.Context, accessTier entities.AccessTier, teacherID string, isGlobal, isStandalone bool) (int, error)
 	// UpdateSortOrders atomically persists a batch of catalog positions.

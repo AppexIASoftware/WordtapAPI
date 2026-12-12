@@ -10,17 +10,19 @@ import (
 )
 
 type mockTeacherGameRepo struct {
-	games   []entities.TeacherGame
-	usage   map[string]int
-	created *entities.TeacherGame
-	updated bool
-	deleted bool
+	games       []entities.TeacherGame
+	usage       map[string]int
+	completions map[string]int
+	created     *entities.TeacherGame
+	updated     bool
+	deleted     bool
 }
 
 func newMockTeacherGameRepo() *mockTeacherGameRepo {
 	return &mockTeacherGameRepo{
-		games: make([]entities.TeacherGame, 0),
-		usage: make(map[string]int),
+		games:       make([]entities.TeacherGame, 0),
+		usage:       make(map[string]int),
+		completions: make(map[string]int),
 	}
 }
 
@@ -143,6 +145,10 @@ func (m *mockTeacherGameRepo) Delete(ctx context.Context, id string) error {
 
 func (m *mockTeacherGameRepo) CountLessonUsage(ctx context.Context, gameID string) (int, error) {
 	return m.usage[gameID], nil
+}
+
+func (m *mockTeacherGameRepo) CountCompletions(ctx context.Context, gameID string) (int, error) {
+	return m.completions[gameID], nil
 }
 
 func TestTeacherGameCommands(t *testing.T) {
@@ -341,7 +347,7 @@ func TestTeacherGameCommands(t *testing.T) {
 		})
 
 		handler := commands.NewDeleteTeacherGameHandler(repo)
-		err := handler.Handle(ctx, commands.DeleteTeacherGameCommand{
+		_, err := handler.Handle(ctx, commands.DeleteTeacherGameCommand{
 			GameID:    "game-20",
 			TeacherID: "teacher-1",
 		})
@@ -383,7 +389,7 @@ func TestTeacherGameCommands(t *testing.T) {
 		})
 
 		handler := commands.NewDeleteTeacherGameHandler(repo)
-		err := handler.Handle(ctx, commands.DeleteTeacherGameCommand{
+		_, err := handler.Handle(ctx, commands.DeleteTeacherGameCommand{
 			GameID:    "game-global-2",
 			TeacherID: "teacher-1",
 		})
@@ -402,7 +408,7 @@ func TestTeacherGameCommands(t *testing.T) {
 		repo.usage["game-30"] = 2
 
 		handler := commands.NewDeleteTeacherGameHandler(repo)
-		if err := handler.Handle(ctx, commands.DeleteTeacherGameCommand{
+		if _, err := handler.Handle(ctx, commands.DeleteTeacherGameCommand{
 			GameID:    "game-30",
 			TeacherID: "teacher-1",
 		}); err != nil {
@@ -418,6 +424,32 @@ func TestTeacherGameCommands(t *testing.T) {
 		}
 	})
 
+	t.Run("DeleteTeacherGameHandler archiva una actividad con progreso sin vinculos", func(t *testing.T) {
+		repo.games = append(repo.games, entities.TeacherGame{
+			ID:        "game-32",
+			TeacherID: "teacher-1",
+			Title:     "Actividad Con Progreso",
+			IsActive:  true,
+		})
+		repo.completions["game-32"] = 3
+
+		handler := commands.NewDeleteTeacherGameHandler(repo)
+		res, err := handler.Handle(ctx, commands.DeleteTeacherGameCommand{
+			GameID:    "game-32",
+			TeacherID: "teacher-1",
+		})
+		if err != nil {
+			t.Fatalf("error archivando actividad con progreso: %v", err)
+		}
+		if !res.Archived || res.CompletionsCount != 3 {
+			t.Errorf("se esperaba archived=true y completions_count=3, obtenido %+v", res)
+		}
+		stored, _ := repo.FindByID(ctx, "game-32")
+		if stored == nil || stored.IsActive {
+			t.Error("una actividad con progreso debe quedar archivada, no eliminada")
+		}
+	})
+
 	t.Run("DeleteTeacherGameHandler elimina definitivamente una actividad ya archivada", func(t *testing.T) {
 		repo.games = append(repo.games, entities.TeacherGame{
 			ID:        "game-31",
@@ -428,7 +460,7 @@ func TestTeacherGameCommands(t *testing.T) {
 		repo.usage["game-31"] = 2
 
 		handler := commands.NewDeleteTeacherGameHandler(repo)
-		if err := handler.Handle(ctx, commands.DeleteTeacherGameCommand{
+		if _, err := handler.Handle(ctx, commands.DeleteTeacherGameCommand{
 			GameID:    "game-31",
 			TeacherID: "teacher-1",
 		}); err != nil {

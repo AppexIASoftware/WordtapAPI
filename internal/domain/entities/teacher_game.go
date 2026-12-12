@@ -43,6 +43,10 @@ type TeacherGame struct {
 	Completed      bool `gorm:"-" json:"completed,omitempty"`
 	CompletedStars int  `gorm:"-" json:"completed_stars,omitempty"`
 
+	// HasProgress/CompletionsCount are ephemeral student completion totals.
+	HasProgress      bool `gorm:"-" json:"has_progress,omitempty"`
+	CompletionsCount int  `gorm:"-" json:"completions_count,omitempty"`
+
 	Teacher  *User            `gorm:"foreignKey:TeacherID" json:"teacher,omitempty"`
 	Course   *Course          `gorm:"foreignKey:CourseID" json:"course,omitempty"`
 	Category *ContentCategory `gorm:"foreignKey:CategoryID" json:"category,omitempty"`

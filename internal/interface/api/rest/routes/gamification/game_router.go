@@ -384,7 +384,7 @@ func (r *GameRouter) DeleteGame(c *echo.Context) error {
 		return response.Fail(c, http.StatusBadRequest, "Falta el identificador de la actividad.")
 	}
 
-	err := r.deleteHandler.Handle(c.Request().Context(), commands.DeleteTeacherGameCommand{
+	result, err := r.deleteHandler.Handle(c.Request().Context(), commands.DeleteTeacherGameCommand{
 		GameID:    id,
 		TeacherID: userID,
 	})
@@ -395,5 +395,6 @@ func (r *GameRouter) DeleteGame(c *echo.Context) error {
 	return c.JSON(http.StatusOK, map[string]any{
 		"success": true,
 		"message": "Actividad eliminada o archivada correctamente.",
+		"data":    result,
 	})
 }

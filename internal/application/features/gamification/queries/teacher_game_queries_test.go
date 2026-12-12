@@ -85,6 +85,10 @@ func (m *mockQueryGameRepo) CountLessonUsage(ctx context.Context, gameID string)
 	return 0, nil
 }
 
+func (m *mockQueryGameRepo) CountCompletions(ctx context.Context, gameID string) (int, error) {
+	return 0, nil
+}
+
 func (m *mockQueryGameRepo) NextSortOrder(_ context.Context, _ entities.AccessTier, _ string, _ bool, _ bool) (int, error) {
 	return 10, nil
 }

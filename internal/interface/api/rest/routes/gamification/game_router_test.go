@@ -118,6 +118,10 @@ func (m *mockGameRouterRepo) CountLessonUsage(ctx context.Context, gameID string
 	return m.usage[gameID], nil
 }
 
+func (m *mockGameRouterRepo) CountCompletions(ctx context.Context, gameID string) (int, error) {
+	return 0, nil
+}
+
 func (m *mockGameRouterRepo) NextSortOrder(_ context.Context, accessTier entities.AccessTier, teacherID string, isGlobal, isStandalone bool) (int, error) {
 	maxOrder := 0
 	for _, g := range m.games {
