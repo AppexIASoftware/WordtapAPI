@@ -45,12 +45,6 @@ func TestMySQLTutorUsageRepository_QueriesAndLocking(t *testing.T) {
 						rows:    [][]driver.Value{{"trialing"}},
 					}, true
 				}
-				if strings.Contains(q, "classroom_enrollments") {
-					return queryResponse{
-						columns: []string{"count"},
-						rows:    [][]driver.Value{{int64(1)}},
-					}, true
-				}
 				return queryResponse{}, false
 			},
 		}
@@ -63,7 +57,7 @@ func TestMySQLTutorUsageRepository_QueriesAndLocking(t *testing.T) {
 		if entQueries != 1 {
 			t.Fatalf("expected 1 combined user_entitlements query, got %d", entQueries)
 		}
-		if !access.HasPurchasedCourse || !access.HasActiveSubscription || !access.IsTrialing || !access.HasActiveClassroom {
+		if !access.HasPurchasedCourse || !access.HasActiveSubscription || !access.IsTrialing {
 			t.Fatalf("unexpected access flags: %+v", access)
 		}
 	})

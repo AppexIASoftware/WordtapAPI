@@ -16,7 +16,6 @@ const (
 	TutorTierFree         = "free"
 	TutorTierTrial        = "trial"
 	TutorTierCourseBuyer  = "course_buyer"
-	TutorTierClassroom    = "classroom"
 	TutorTierSubscription = "subscription"
 )
 
@@ -24,7 +23,6 @@ var OrderedTutorTiers = []string{
 	TutorTierFree,
 	TutorTierTrial,
 	TutorTierCourseBuyer,
-	TutorTierClassroom,
 	TutorTierSubscription,
 }
 
@@ -82,15 +80,14 @@ type TutorPolicy struct {
 	GlobalDailySpeechCap   int                        `json:"global_daily_speech_cap"`
 }
 
-// TutorAccessProfile summarizes a student's active commercial and academic entitlements.
+// TutorAccessProfile summarizes a student's active commercial entitlements.
 type TutorAccessProfile struct {
 	HasActiveSubscription bool
 	IsTrialing            bool
 	HasPurchasedCourse    bool
-	HasActiveClassroom    bool
 }
 
-// DefaultTutorPolicy returns safe, Studio-editable defaults where paid/classroom tiers outrank Free.
+// DefaultTutorPolicy returns safe, Studio-editable defaults where paid tiers outrank Free.
 func DefaultTutorPolicy() TutorPolicy {
 	return TutorPolicy{
 		Tiers: map[string]TutorTierPolicy{
@@ -113,14 +110,6 @@ func DefaultTutorPolicy() TutorPolicy {
 			TutorTierCourseBuyer: {
 				Enabled:             true,
 				DailyTurnsLimit:     30,
-				CloudVoiceEnabled:   true,
-				VoiceLiveEnabled:    true,
-				CustomVoicesEnabled: true,
-				MaxInputChars:       800,
-			},
-			TutorTierClassroom: {
-				Enabled:             true,
-				DailyTurnsLimit:     40,
 				CloudVoiceEnabled:   true,
 				VoiceLiveEnabled:    true,
 				CustomVoicesEnabled: true,
@@ -258,44 +247,24 @@ func ParseTutorPolicyJSON(raw string) TutorPolicy {
 	return p.Normalized()
 }
 
-// ResolveTier picks the best active tier matching the student's entitlements so overlapping access never downgrades.
+// ResolveTier picks by fixed entitlement precedence (Pro > Course > Trial > Free), never by numeric limit.
 func (p TutorPolicy) ResolveTier(access TutorAccessProfile) (string, TutorTierPolicy) {
 	norm := p.Normalized()
-	candidates := []string{TutorTierFree}
+	qualified := map[string]bool{TutorTierFree: true}
 	if access.HasPurchasedCourse {
-		candidates = append(candidates, TutorTierCourseBuyer)
-	}
-	if access.HasActiveClassroom {
-		candidates = append(candidates, TutorTierClassroom)
+		qualified[TutorTierCourseBuyer] = true
 	}
 	if access.HasActiveSubscription {
 		if access.IsTrialing {
-			candidates = append(candidates, TutorTierTrial)
+			qualified[TutorTierTrial] = true
 		} else {
-			candidates = append(candidates, TutorTierSubscription)
+			qualified[TutorTierSubscription] = true
 		}
 	}
-
-	bestKey := TutorTierFree
-	bestTier := norm.Tiers[TutorTierFree]
-	hasEnabled := bestTier.Enabled
-	for _, key := range candidates[1:] {
-		tier := norm.Tiers[key]
-		if !tier.Enabled {
-			continue
-		}
-		if !hasEnabled || tierOutranks(tier, bestTier) {
-			bestKey = key
-			bestTier = tier
-			hasEnabled = true
+	for _, key := range []string{TutorTierSubscription, TutorTierCourseBuyer, TutorTierTrial, TutorTierFree} {
+		if qualified[key] && norm.Tiers[key].Enabled {
+			return key, norm.Tiers[key]
 		}
 	}
-	return bestKey, bestTier
-}
-
-func tierOutranks(candidate, current TutorTierPolicy) bool {
-	if candidate.DailyTurnsLimit != current.DailyTurnsLimit {
-		return candidate.DailyTurnsLimit > current.DailyTurnsLimit
-	}
-	return candidate.CloudVoiceEnabled && !current.CloudVoiceEnabled
+	return TutorTierFree, norm.Tiers[TutorTierFree]
 }

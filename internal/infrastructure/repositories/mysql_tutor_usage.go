@@ -66,20 +66,6 @@ func (r *MySQLTutorUsageRepository) ResolveStudentAccess(ctx context.Context, us
 		return profile, subErr
 	}
 
-	// 3. Active teacher classroom membership (ready for classroom-enrolled & classroom-purchased courses).
-	var classroomCount int64
-	if err := r.db.WithContext(ctx).
-		Table("classroom_enrollments ce").
-		Joins("JOIN classrooms c ON c.id = ce.classroom_id").
-		Where("ce.student_id = ? AND c.is_active = ?", userID, true).
-		Limit(1).
-		Count(&classroomCount).Error; err != nil {
-		return profile, err
-	}
-	if classroomCount > 0 {
-		profile.HasActiveClassroom = true
-	}
-
 	return profile, nil
 }
 

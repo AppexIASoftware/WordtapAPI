@@ -128,13 +128,13 @@ func TestQuotaGuardTurnsAndTierResolution(t *testing.T) {
 	freeTier.CustomVoicesEnabled = false
 	pol.Tiers[entities.TutorTierFree] = freeTier
 
-	clsTier := pol.Tiers[entities.TutorTierClassroom]
-	clsTier.DailyTurnsLimit = 10
-	pol.Tiers[entities.TutorTierClassroom] = clsTier
+	buyerTier := pol.Tiers[entities.TutorTierCourseBuyer]
+	buyerTier.DailyTurnsLimit = 10
+	pol.Tiers[entities.TutorTierCourseBuyer] = buyerTier
 
 	raw, _ := json.Marshal(pol)
 	store := newMemQuotaStore()
-	store.access["cls-student"] = entities.TutorAccessProfile{HasActiveClassroom: true}
+	store.access["cls-student"] = entities.TutorAccessProfile{HasPurchasedCourse: true}
 	guard := NewQuotaGuard(stubQuotaSettingReader{raw: string(raw)}, store)
 	guard.now = func() time.Time { return time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC) }
 
@@ -168,10 +168,10 @@ func TestQuotaGuardTurnsAndTierResolution(t *testing.T) {
 		t.Fatalf("expected ErrTierQuotaExhausted, got %v", err)
 	}
 
-	// Classroom student gets classroom tier & higher limits.
+	// Course buyer gets course_buyer tier & higher limits.
 	status, err := guard.InspectQuota(context.Background(), "cls-student")
-	if err != nil || status.Tier != entities.TutorTierClassroom || status.TurnsRemaining != 10 || !status.VoiceLiveEnabled {
-		t.Fatalf("unexpected classroom quota status: %+v err=%v", status, err)
+	if err != nil || status.Tier != entities.TutorTierCourseBuyer || status.TurnsRemaining != 10 || !status.VoiceLiveEnabled {
+		t.Fatalf("unexpected course_buyer quota status: %+v err=%v", status, err)
 	}
 
 	// Free student cannot use custom voices when CustomVoicesEnabled is false.
