@@ -309,6 +309,53 @@ func TestUserStatsTransactionsAndLocking(t *testing.T) {
 		}
 	})
 
+	t.Run("DeductUserLife skips deduction for all-students classroom game when any classroom course is purchased", func(t *testing.T) {
+		today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+		state := &mockDBState{
+			onQuery: func(q string, _ []driver.Value) (queryResponse, bool) {
+				switch {
+				case strings.Contains(q, "`user_learning_stats`"):
+					return queryResponse{
+						columns: []string{"user_id", "lives_remaining", "max_lives", "last_life_lost_at", "lives_reset_date"},
+						rows:    [][]driver.Value{{"user-1", int64(5), int64(5), now, today}},
+					}, true
+				case strings.Contains(q, "`user_entitlements`"):
+					if strings.Contains(q, "entitlement_type") {
+						return queryResponse{columns: []string{"count"}, rows: [][]driver.Value{{int64(0)}}}, true
+					}
+					return queryResponse{columns: []string{"count"}, rows: [][]driver.Value{{int64(1)}}}, true
+				case strings.Contains(q, "`classroom_enrollments`"):
+					return queryResponse{columns: []string{"count"}, rows: [][]driver.Value{{int64(1)}}}, true
+				case strings.Contains(q, "`classrooms`"):
+					return queryResponse{
+						columns: []string{"id", "teacher_id", "course_id", "assigned_courses", "is_active"},
+						rows:    [][]driver.Value{{"classroom-1", "teacher-1", nil, "course-9,course-1", true}},
+					}, true
+				case strings.Contains(q, "`teacher_games`"):
+					return queryResponse{
+						columns: []string{"id", "teacher_id", "course_id", "audience_scope", "assigned_course_ids", "assigned_classroom_ids", "is_published_standalone"},
+						rows:    [][]driver.Value{{"game-1", "teacher-1", nil, "all_students", nil, nil, true}},
+					}, true
+				}
+				return queryResponse{}, false
+			},
+		}
+		repo := &MySQLUserRepository{db: newLockingTestGormDB(t, state)}
+
+		stats, err := repo.DeductUserLife(context.Background(), domainRepo.DeductLifeParams{
+			UserID:        "user-1",
+			Context:       domainRepo.LivesContextClassroom,
+			ClassroomID:   "classroom-1",
+			TeacherGameID: "game-1",
+		})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if stats.LivesRemaining != 5 {
+			t.Fatalf("expected exempt deduction to keep 5 lives, got %d", stats.LivesRemaining)
+		}
+	})
+
 	t.Run("DeductUserLife skips deduction for assigned multi-course classroom with purchase", func(t *testing.T) {
 		today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
 		state := &mockDBState{

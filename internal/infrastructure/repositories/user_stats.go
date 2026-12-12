@@ -131,7 +131,6 @@ func (r *MySQLUserRepository) isLifeDeductionExemptTx(tx *gorm.DB, params domain
 	if err := classroomQuery.Find(&candidates).Error; err != nil {
 		return false, err
 	}
-
 	for _, classroom := range candidates {
 		var enrolled int64
 		if err := tx.Model(&entities.ClassroomEnrollment{}).
@@ -171,10 +170,7 @@ func (r *MySQLUserRepository) isLifeDeductionExemptTx(tx *gorm.DB, params domain
 				}
 				return false, err
 			}
-			if game.CourseID != nil && slices.Contains(assignedIDs, *game.CourseID) {
-				return true, nil
-			}
-			if teacherGameMatchesClassroom(&game, classroom) {
+			if teacherGameBelongsToClassroom(&game, classroom, assignedIDs) {
 				return true, nil
 			}
 		}
@@ -183,9 +179,64 @@ func (r *MySQLUserRepository) isLifeDeductionExemptTx(tx *gorm.DB, params domain
 	return false, nil
 }
 
-// teacherGameMatchesClassroom mirrors the audience rule used when listing
-// student teacher games: the game must belong to the classroom's teacher and
-// explicitly assign the classroom.
+// teacherGameBelongsToClassroom mirrors the audience rules used when listing
+// the classroom's Desafíos: a game of the classroom's teacher counts when it
+// is tied to an assigned course, explicitly assigned to this classroom,
+// targeted at one of its courses, or a published standalone open to all of
+// the teacher's students. Owning any assigned course (checked by the caller)
+// then exempts life deductions for every challenge shown in that classroom.
+func teacherGameBelongsToClassroom(game *entities.TeacherGame, classroom entities.Classroom, assignedIDs []string) bool {
+	if game == nil || !classroom.IsActive || classroom.TeacherID != game.TeacherID {
+		return false
+	}
+	if game.CourseID != nil && slices.Contains(assignedIDs, *game.CourseID) {
+		return true
+	}
+	switch strings.TrimSpace(game.AudienceScope) {
+	case "selected_classrooms":
+		return teacherGameMatchesClassroom(game, classroom)
+	case "selected_courses":
+		if game.AssignedCourseIDs == nil {
+			return false
+		}
+		for _, id := range parseIDListOrCSV(*game.AssignedCourseIDs) {
+			if slices.Contains(assignedIDs, id) {
+				return true
+			}
+		}
+		return false
+	case "", "all_students":
+		return game.IsPublishedStandalone
+	}
+	return false
+}
+
+func parseIDListOrCSV(raw string) []string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil
+	}
+	var ids []string
+	if err := json.Unmarshal([]byte(trimmed), &ids); err == nil {
+		cleaned := make([]string, 0, len(ids))
+		for _, id := range ids {
+			if clean := strings.TrimSpace(id); clean != "" {
+				cleaned = append(cleaned, clean)
+			}
+		}
+		return cleaned
+	}
+	var out []string
+	for _, part := range strings.Split(trimmed, ",") {
+		if clean := strings.TrimSpace(part); clean != "" {
+			out = append(out, clean)
+		}
+	}
+	return out
+}
+
+// teacherGameMatchesClassroom mirrors the selected-classrooms audience rule:
+// the game must belong to the classroom's teacher and explicitly assign it.
 func teacherGameMatchesClassroom(game *entities.TeacherGame, classroom entities.Classroom) bool {
 	if game == nil || game.AssignedClassroomIDs == nil || !classroom.IsActive {
 		return false
