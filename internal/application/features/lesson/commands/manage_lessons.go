@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -259,6 +260,37 @@ type SaveLessonItemCommand struct {
 	RequesterRole     entities.UserRole
 }
 
+// validateLessonItemContent rejects empty lesson cards. Items linked to the
+// content bank carry their text there; inline cards must carry non-empty
+// content and, when the payload declares en/es fields, both must be non-blank.
+func validateLessonItemContent(contentBankItemID *string, contentText *string) error {
+	if contentBankItemID != nil && strings.TrimSpace(*contentBankItemID) != "" {
+		return nil
+	}
+	if contentText == nil || strings.TrimSpace(*contentText) == "" {
+		return apperrors.New("La tarjeta debe tener contenido: término en inglés y traducción o contenido pedagógico.")
+	}
+
+	var payload map[string]json.RawMessage
+	if json.Unmarshal([]byte(*contentText), &payload) != nil {
+		return nil // Legacy plain-text content: non-blank is enough.
+	}
+	for key, message := range map[string]string{
+		"en": "El término en inglés (target) es obligatorio.",
+		"es": "La traducción al español (prompt) es obligatoria.",
+	} {
+		raw, present := payload[key]
+		if !present {
+			continue
+		}
+		var value string
+		if json.Unmarshal(raw, &value) != nil || strings.TrimSpace(value) == "" {
+			return apperrors.New(message)
+		}
+	}
+	return nil
+}
+
 type SaveLessonItemHandler struct {
 	lessonRepo repositories.LessonRepository
 	courseRepo repositories.CourseRepository
@@ -335,6 +367,10 @@ func (h *SaveLessonItemHandler) Handle(ctx context.Context, cmd SaveLessonItemCo
 				return nil, apperrors.New("Esta palabra ya está en la lección.")
 			}
 		}
+	}
+
+	if err := validateLessonItemContent(cmd.ContentBankItemID, cmd.ContentText); err != nil {
+		return nil, err
 	}
 
 	itemID := resolvedItemID

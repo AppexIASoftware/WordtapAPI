@@ -3,6 +3,7 @@ package repositories
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -78,6 +79,12 @@ func (r *MySQLCourseReviewRepository) ListPending(ctx context.Context) ([]entiti
 }
 
 func (r *MySQLCourseReviewRepository) Decide(ctx context.Context, id, adminID string, status entities.CourseReviewStatus, notes *string) (*entities.CourseReviewRequest, error) {
+	if status == entities.CourseReviewStatusRejected || status == entities.CourseReviewStatusChangesRequested {
+		if notes == nil || strings.TrimSpace(*notes) == "" {
+			return nil, errors.New("el dictamen de rechazo o pedido de correcciones requiere una nota de feedback pedagógico obligatoria")
+		}
+	}
+
 	var request entities.CourseReviewRequest
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("(id = ? OR course_id = ?) AND status = ?", id, id, entities.CourseReviewStatusPending).First(&request).Error; err != nil {

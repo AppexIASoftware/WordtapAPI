@@ -14,8 +14,8 @@ const (
 )
 
 var (
-	ErrInvalidTeacherBio       = errors.New("la biografía académica no puede superar los 500 caracteres")
-	ErrInvalidTeacherSpecialty = errors.New("la especialidad académica no puede superar los 120 caracteres")
+	ErrInvalidTeacherBio       = errors.New("la biografía académica es obligatoria y no puede superar los 500 caracteres")
+	ErrInvalidTeacherSpecialty = errors.New("la especialidad académica es obligatoria y no puede superar los 120 caracteres")
 )
 
 type UpdateTeacherProfileCommand struct {
@@ -36,23 +36,19 @@ func (h *UpdateTeacherProfileHandler) Handle(ctx context.Context, cmd UpdateTeac
 	var normalizedBio *string
 	if cmd.Bio != nil {
 		trimmed := strings.TrimSpace(*cmd.Bio)
-		if len([]rune(trimmed)) > MaxTeacherBioLength {
+		if trimmed == "" || len([]rune(trimmed)) > MaxTeacherBioLength {
 			return nil, ErrInvalidTeacherBio
 		}
-		if trimmed != "" {
-			normalizedBio = &trimmed
-		}
+		normalizedBio = &trimmed
 	}
 
 	var normalizedSpecialty *string
 	if cmd.Specialty != nil {
 		trimmed := strings.TrimSpace(*cmd.Specialty)
-		if len([]rune(trimmed)) > MaxTeacherSpecialtyLength {
+		if trimmed == "" || len([]rune(trimmed)) > MaxTeacherSpecialtyLength {
 			return nil, ErrInvalidTeacherSpecialty
 		}
-		if trimmed != "" {
-			normalizedSpecialty = &trimmed
-		}
+		normalizedSpecialty = &trimmed
 	}
 
 	user, err := h.userRepo.FindByID(ctx, cmd.UserID)

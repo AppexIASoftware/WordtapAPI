@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"net/mail"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -105,6 +107,23 @@ func (h *SetPlatformSettingHandler) Handle(ctx context.Context, cmd SetPlatformS
 	val := strings.TrimSpace(cmd.Value)
 	if len(val) > maxSettingValueBytes {
 		return apperrors.New("El valor de configuración excede el límite permitido.")
+	}
+
+	switch key {
+	case "contact_email":
+		addr, err := mail.ParseAddress(val)
+		if val == "" || err != nil || addr.Address != val {
+			return apperrors.New("El correo de contacto institucional es obligatorio y debe ser válido.")
+		}
+	case "company_name":
+		if val == "" {
+			return apperrors.New("El nombre de la empresa es obligatorio.")
+		}
+	case "support_url":
+		parsed, err := url.Parse(val)
+		if val == "" || err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+			return apperrors.New("El enlace de ayuda es obligatorio y debe ser una URL válida (http/https).")
+		}
 	}
 
 	if key == access.RBACSettingKey && val != "" {

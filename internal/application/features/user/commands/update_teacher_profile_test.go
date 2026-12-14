@@ -39,7 +39,7 @@ func TestUpdateTeacherProfileHandler_UpdatesBioAndSpecialty(t *testing.T) {
 	}
 }
 
-func TestUpdateTeacherProfileHandler_ClearsEmptyFields(t *testing.T) {
+func TestUpdateTeacherProfileHandler_RejectsEmptyFields(t *testing.T) {
 	oldBio := "Bio previa"
 	oldSpec := "Inglés"
 	repo := &updateProfileRepoStub{
@@ -53,16 +53,30 @@ func TestUpdateTeacherProfileHandler_ClearsEmptyFields(t *testing.T) {
 
 	empty := "   "
 	handler := NewUpdateTeacherProfileHandler(repo)
-	res, err := handler.Handle(context.Background(), UpdateTeacherProfileCommand{
+	if _, err := handler.Handle(context.Background(), UpdateTeacherProfileCommand{
 		UserID:    "teacher-1",
 		Bio:       &empty,
 		Specialty: &empty,
-	})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+	}); !errors.Is(err, ErrInvalidTeacherBio) {
+		t.Fatalf("expected ErrInvalidTeacherBio for empty bio, got %v", err)
 	}
-	if res.Bio != nil || res.Specialty != nil {
-		t.Fatalf("expected nil bio and specialty, got bio=%v specialty=%v", res.Bio, res.Specialty)
+	if _, err := handler.Handle(context.Background(), UpdateTeacherProfileCommand{
+		UserID: "teacher-1",
+		Bio:    &oldBio,
+	}); err != nil {
+		t.Fatalf("unexpected error for valid bio update: %v", err)
+	}
+	if _, err := handler.Handle(context.Background(), UpdateTeacherProfileCommand{
+		UserID:    "teacher-1",
+		Specialty: &empty,
+	}); !errors.Is(err, ErrInvalidTeacherSpecialty) {
+		t.Fatalf("expected ErrInvalidTeacherSpecialty for empty specialty, got %v", err)
+	}
+	if repo.user.Bio == nil || *repo.user.Bio != oldBio {
+		t.Fatalf("expected previous bio preserved after rejected empty update, got %v", repo.user.Bio)
+	}
+	if repo.user.Specialty == nil || *repo.user.Specialty != oldSpec {
+		t.Fatalf("expected previous specialty preserved after rejected empty update, got %v", repo.user.Specialty)
 	}
 }
 
