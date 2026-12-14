@@ -481,6 +481,18 @@ func TestCourseRoutesRBAC(t *testing.T) {
 	})
 
 	t.Run("author can submit course for review (200 OK)", func(t *testing.T) {
+		// El gate de completitud exige una lección con tarjetas y minijuego activo.
+		for i := range repo.courses {
+			if repo.courses[i].ID == createdID {
+				repo.courses[i].Lessons = []entities.Lesson{{
+					ID:               "lesson-rbac-1",
+					Title:            "Saludos",
+					LinkedGamesCount: 1,
+					Items:            []entities.LessonItem{{ID: "item-rbac-1"}},
+				}}
+			}
+		}
+
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/courses/"+createdID+"/submit-review", nil)
 		req.Header.Set("Authorization", "Bearer "+teacherToken)
 		rec := httptest.NewRecorder()
