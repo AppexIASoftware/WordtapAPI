@@ -35,6 +35,7 @@ type ContentReport struct {
 	LessonID       *string    `gorm:"type:varchar(36);index" json:"lesson_id"`
 	GameQuestionID *string    `gorm:"type:varchar(36);index" json:"game_question_id"`
 	GameID         *string    `gorm:"type:varchar(36);index" json:"game_id"`
+	ClassroomID    *string    `gorm:"type:varchar(36);index" json:"classroom_id"`
 	Reason         string     `gorm:"type:varchar(120);not null" json:"reason"`
 	Description    *string    `gorm:"type:text" json:"description"`
 	Status         string     `gorm:"type:varchar(30);default:'open';not null" json:"status"`
@@ -45,6 +46,7 @@ type ContentReport struct {
 	ReporterUser *User   `gorm:"foreignKey:ReporterUserID;constraint:OnDelete:SET NULL" json:"reporter_user,omitempty"`
 	Lesson       *Lesson `gorm:"foreignKey:LessonID;constraint:OnDelete:SET NULL" json:"lesson,omitempty"`
 	Game         *TeacherGame `gorm:"foreignKey:GameID;constraint:OnDelete:SET NULL" json:"game,omitempty"`
+	Classroom    *Classroom   `gorm:"foreignKey:ClassroomID;constraint:OnDelete:SET NULL" json:"classroom,omitempty"`
 }
 
 func (cr *ContentReport) BeforeCreate(tx *gorm.DB) error {

@@ -77,12 +77,34 @@ func (r *MySQLAuditRepository) ListAuditLogs(ctx context.Context, filter domain.
 	return items, total, nil
 }
 
-// ListContentReports returns student content reports ordered newest first.
-func (r *MySQLAuditRepository) ListContentReports(ctx context.Context, status string, limit, offset int) ([]entities.ContentReport, int64, error) {
+// applyContentReportScope restricts the query to reports owned by the caller.
+// Ownership precedence mirrors ResolveContentReportOwner: lesson's course,
+// then the game, then the classroom; context-free reports are platform-owned.
+func applyContentReportScope(q *gorm.DB, scope domain.ContentReportScope, ownerUserID string) *gorm.DB {
+	switch scope {
+	case domain.ContentReportScopeTeacher:
+		return q.Where(`((content_reports.lesson_id IS NOT NULL AND EXISTS (SELECT 1 FROM lessons l INNER JOIN courses c ON c.id = l.course_id WHERE l.id = content_reports.lesson_id AND c.owner_type = ? AND c.created_by = ?))
+			OR (content_reports.lesson_id IS NULL AND content_reports.game_id IS NOT NULL AND EXISTS (SELECT 1 FROM teacher_games tg WHERE tg.id = content_reports.game_id AND tg.owner_type = ? AND tg.teacher_id = ?))
+			OR (content_reports.lesson_id IS NULL AND content_reports.game_id IS NULL AND content_reports.classroom_id IS NOT NULL AND EXISTS (SELECT 1 FROM classrooms cl WHERE cl.id = content_reports.classroom_id AND cl.teacher_id = ?)))`,
+			entities.OwnerTypeTeacher, ownerUserID, entities.OwnerTypeTeacher, ownerUserID, ownerUserID)
+	case domain.ContentReportScopePlatform:
+		return q.Where(`((content_reports.lesson_id IS NOT NULL AND EXISTS (SELECT 1 FROM lessons l INNER JOIN courses c ON c.id = l.course_id WHERE l.id = content_reports.lesson_id AND c.owner_type = ?))
+			OR (content_reports.lesson_id IS NULL AND content_reports.game_id IS NOT NULL AND EXISTS (SELECT 1 FROM teacher_games tg WHERE tg.id = content_reports.game_id AND tg.owner_type = ?))
+			OR (content_reports.lesson_id IS NULL AND content_reports.game_id IS NULL AND content_reports.classroom_id IS NULL))`,
+			entities.OwnerTypePlatform, entities.OwnerTypePlatform)
+	default:
+		return q
+	}
+}
+
+// ListContentReports returns student content reports ordered newest first, scoped by content ownership:
+// platform scope (staff) only sees platform/general reports; teacher scope only their own courses, games, and classrooms.
+func (r *MySQLAuditRepository) ListContentReports(ctx context.Context, status string, limit, offset int, scope domain.ContentReportScope, ownerUserID string) ([]entities.ContentReport, int64, error) {
 	q := r.db.WithContext(ctx).Model(&entities.ContentReport{})
 	if s := strings.TrimSpace(status); s != "" && s != "all" {
 		q = q.Where("status = ?", s)
 	}
+	q = applyContentReportScope(q, scope, ownerUserID)
 
 	var total int64
 	if err := q.Count(&total).Error; err != nil {
@@ -97,6 +119,7 @@ func (r *MySQLAuditRepository) ListContentReports(ctx context.Context, status st
 	if err := q.Preload("ReporterUser").
 		Preload("Lesson").
 		Preload("Game").
+		Preload("Classroom").
 		Order("created_at DESC").
 		Limit(limit).
 		Offset(offset).
@@ -113,10 +136,79 @@ func (r *MySQLAuditRepository) GetContentReportByID(ctx context.Context, id stri
 		Preload("ReporterUser").
 		Preload("Lesson").
 		Preload("Game").
+		Preload("Classroom").
 		First(&item, "id = ?", id).Error; err != nil {
 		return nil, err
 	}
 	return &item, nil
+}
+
+// ResolveContentReportOwner identifies who owns the reported content following
+// the precedence lesson → game → classroom. Platform content (course/game
+// owner_type = platform) and context-free (general) reports resolve as
+// platform with no owner. A missing linked row falls through to the next link.
+func (r *MySQLAuditRepository) ResolveContentReportOwner(ctx context.Context, reportID string) (string, bool, error) {
+	var report entities.ContentReport
+	if err := r.db.WithContext(ctx).
+		Select("lesson_id, game_id, classroom_id").
+		Where("id = ?", reportID).
+		First(&report).Error; err != nil {
+		return "", false, err
+	}
+
+	present := func(id *string) bool { return id != nil && *id != "" }
+
+	if present(report.LessonID) {
+		var lesson entities.Lesson
+		err := r.db.WithContext(ctx).
+			Preload("Course").
+			First(&lesson, "id = ?", *report.LessonID).Error
+		switch {
+		case err == nil && lesson.Course != nil:
+			if lesson.Course.OwnerType == entities.OwnerTypePlatform {
+				return "", true, nil
+			}
+			owner := ""
+			if lesson.Course.CreatedBy != nil {
+				owner = *lesson.Course.CreatedBy
+			}
+			return owner, false, nil
+		case err != nil && err != gorm.ErrRecordNotFound:
+			return "", false, err
+		}
+	}
+
+	if present(report.GameID) {
+		var game entities.TeacherGame
+		err := r.db.WithContext(ctx).
+			First(&game, "id = ?", *report.GameID).Error
+		switch {
+		case err == nil:
+			if game.OwnerType == entities.OwnerTypePlatform {
+				return "", true, nil
+			}
+			return game.TeacherID, false, nil
+		case err != gorm.ErrRecordNotFound:
+			return "", false, err
+		}
+	}
+
+	if present(report.ClassroomID) {
+		var teacherID string
+		err := r.db.WithContext(ctx).
+			Table("classrooms").
+			Select("teacher_id").
+			Where("id = ?", *report.ClassroomID).
+			Pluck("teacher_id", &teacherID).Error
+		if err != nil {
+			return "", false, err
+		}
+		if teacherID != "" {
+			return teacherID, false, nil
+		}
+	}
+
+	return "", true, nil
 }
 
 // UpdateContentReportStatus updates a report's triage status and resolution metadata.

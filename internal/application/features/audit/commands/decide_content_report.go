@@ -14,6 +14,7 @@ import (
 var (
 	ErrInvalidReportStatus = errors.New("estado de reporte inválido: debe ser reviewing, resolved o dismissed")
 	ErrReportNotFound      = errors.New("reporte no encontrado")
+	ErrReportForbidden     = errors.New("no tienes permisos para gestionar este reporte")
 )
 
 // DecideContentReportInput contains parameters for triaging a student content report.
@@ -21,7 +22,22 @@ type DecideContentReportInput struct {
 	ReportID    string
 	Status      string
 	ActorUserID string
+	ActorRole   string
 	IPAddress   string
+}
+
+// canDecideReport enforces ownership: staff (admin/moderator) triage only
+// platform content, while an instructor triages only reports on their own
+// courses, games, or classrooms.
+func canDecideReport(role entities.UserRole, actorUserID, ownerUserID string, isPlatform bool) bool {
+	switch role {
+	case entities.RoleAdmin, entities.RoleModerator:
+		return isPlatform
+	case entities.RoleInstructor:
+		return !isPlatform && ownerUserID != "" && ownerUserID == actorUserID
+	default:
+		return false
+	}
 }
 
 // DecideContentReportHandler handles resolving, dismissing, or marking a report in review.
@@ -44,6 +60,15 @@ func (h *DecideContentReportHandler) Handle(ctx context.Context, input DecideCon
 	existing, err := h.repo.GetContentReportByID(ctx, input.ReportID)
 	if err != nil || existing == nil {
 		return nil, ErrReportNotFound
+	}
+
+	ownerUserID, isPlatform, err := h.repo.ResolveContentReportOwner(ctx, input.ReportID)
+	if err != nil {
+		return nil, err
+	}
+	role := entities.UserRole(strings.ToLower(strings.TrimSpace(input.ActorRole)))
+	if !canDecideReport(role, input.ActorUserID, ownerUserID, isPlatform) {
+		return nil, ErrReportForbidden
 	}
 
 	var resolvedBy string

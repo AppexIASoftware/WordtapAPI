@@ -23,9 +23,9 @@ func NewListContentReportsHandler(repo repositories.AuditRepository) *ListConten
 	return &ListContentReportsHandler{repo: repo}
 }
 
-// Handle executes the content reports query.
-func (h *ListContentReportsHandler) Handle(ctx context.Context, status string, limit, offset int) (ListContentReportsResult, error) {
-	items, total, err := h.repo.ListContentReports(ctx, status, limit, offset)
+// Handle executes the content reports query scoped by content ownership.
+func (h *ListContentReportsHandler) Handle(ctx context.Context, status string, limit, offset int, scope repositories.ContentReportScope, ownerUserID string) (ListContentReportsResult, error) {
+	items, total, err := h.repo.ListContentReports(ctx, status, limit, offset, scope, ownerUserID)
 	if err != nil {
 		return ListContentReportsResult{}, err
 	}

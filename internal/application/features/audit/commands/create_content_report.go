@@ -20,8 +20,18 @@ type CreateContentReportInput struct {
 	LessonID       *string
 	GameQuestionID *string
 	GameID         *string
+	ClassroomID    *string
 	Reason         string
 	Description    *string
+}
+
+// trimmedIDPtr normalizes an optional ID pointer: trimmed copy, or nil when blank.
+func trimmedIDPtr(value *string) *string {
+	if value == nil || strings.TrimSpace(*value) == "" {
+		return nil
+	}
+	trimmed := strings.TrimSpace(*value)
+	return &trimmed
 }
 
 // CreateContentReportHandler handles creating a new student content report.
@@ -48,16 +58,12 @@ func (h *CreateContentReportHandler) Handle(ctx context.Context, input CreateCon
 	if strings.TrimSpace(input.ReporterUserID) != "" {
 		reporterPtr = &input.ReporterUserID
 	}
-	var gamePtr *string
-	if input.GameID != nil && strings.TrimSpace(*input.GameID) != "" {
-		trimmedGameID := strings.TrimSpace(*input.GameID)
-		gamePtr = &trimmedGameID
-	}
 	report := &entities.ContentReport{
 		ReporterUserID: reporterPtr,
 		LessonID:       input.LessonID,
 		GameQuestionID: input.GameQuestionID,
-		GameID:         gamePtr,
+		GameID:         trimmedIDPtr(input.GameID),
+		ClassroomID:    trimmedIDPtr(input.ClassroomID),
 		Reason:         reason,
 		Description:    &description,
 		Status:         "open",
