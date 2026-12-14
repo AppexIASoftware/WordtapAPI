@@ -350,7 +350,7 @@ func Seed(db *gorm.DB) error {
 
 	// 6. Platform Settings por defecto
 	defaultSettings := []entities.PlatformSetting{
-		{Key: "contact_email", Value: "soporte@wordtap.app", Description: stringPtr("Correo institucional de soporte y contacto"), UpdatedAt: time.Now()},
+		{Key: "contact_email", Value: "soporte@wordtap.app", Description: stringPtr("Correo de soporte y contacto"), UpdatedAt: time.Now()},
 		{Key: "company_name", Value: "Wordtap Studio", Description: stringPtr("Nombre legal o de marca de la empresa"), UpdatedAt: time.Now()},
 		{Key: "support_url", Value: "https://wordtap.app/soporte", Description: stringPtr("Enlace al centro de ayuda o contacto"), UpdatedAt: time.Now()},
 	}

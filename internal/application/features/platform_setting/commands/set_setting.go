@@ -113,7 +113,7 @@ func (h *SetPlatformSettingHandler) Handle(ctx context.Context, cmd SetPlatformS
 	case "contact_email":
 		addr, err := mail.ParseAddress(val)
 		if val == "" || err != nil || addr.Address != val {
-			return apperrors.New("El correo de contacto institucional es obligatorio y debe ser válido.")
+			return apperrors.New("El correo de contacto es obligatorio y debe ser válido.")
 		}
 	case "company_name":
 		if val == "" {
