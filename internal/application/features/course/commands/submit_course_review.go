@@ -84,6 +84,11 @@ func (h *SubmitCourseReviewHandler) Handle(ctx context.Context, cmd SubmitCourse
 				if draft.Status == entities.ContentStatusInReview {
 					return nil, apperrors.New("Los cambios ya están en revisión.")
 				}
+				// Gate de completitud sobre el clon: lo que se apruebe debe poder
+				// completarse en la app (tarjetas + minijuego por lección).
+				if err := validateCourseContentForReview(draft); err != nil {
+					return nil, err
+				}
 				changes := buildDraftDiff(course, draft)
 				now := time.Now()
 				diffJSON, _ := json.Marshal(map[string]any{
@@ -125,6 +130,10 @@ func (h *SubmitCourseReviewHandler) Handle(ctx context.Context, cmd SubmitCourse
 	// the last submission/withdrawal) when one exists; otherwise record the
 	// submitted content inventory so the reviewer always sees lessons/cards.
 	if course.Status == entities.ContentStatusDraft {
+		// Gate de completitud: un curso incompleto nunca llega a revisión ni se publica.
+		if err := validateCourseContentForReview(course); err != nil {
+			return nil, err
+		}
 		if cloneRepo, ok := h.courseRepo.(repositories.CourseDraftCloneRepository); ok {
 			baseline, err := cloneRepo.FindContentSnapshot(ctx, course.ID)
 			if err != nil {

@@ -93,7 +93,10 @@ func (r *submissionCourseRepo) UpdateSortOrders(_ context.Context, _ []repositor
 func TestSubmitCourseReviewPersistsPendingRequest(t *testing.T) {
 	author := "teacher-1"
 	changeSummary := "Added 10 key phrases and corrected lesson 1 pronunciation"
-	course := &entities.Course{ID: "course-1", CreatedBy: &author, Status: entities.ContentStatusDraft}
+	course := &entities.Course{ID: "course-1", CreatedBy: &author, Status: entities.ContentStatusDraft, Lessons: []entities.Lesson{{
+		ID: "lesson-1", Title: "Saludos", LinkedGamesCount: 1,
+		Items: []entities.LessonItem{{ID: "item-1"}},
+	}}}
 	reviews := &reviewCourseRepo{course: course}
 	handler := commands.NewSubmitCourseReviewHandler(&submissionCourseRepo{course}, reviews)
 	result, err := handler.Handle(context.Background(), commands.SubmitCourseReviewCommand{

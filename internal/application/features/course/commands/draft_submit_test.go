@@ -80,8 +80,9 @@ func TestSubmitDraftCourseWithSnapshotDiffsAgainstBaseline(t *testing.T) {
 		CreatedBy: &author,
 		Status:    entities.ContentStatusDraft,
 		Lessons: []entities.Lesson{{
-			ID:    "lesson-cur-1",
-			Title: "Saludos",
+			ID:               "lesson-cur-1",
+			Title:            "Saludos",
+			LinkedGamesCount: 1,
 			Items: []entities.LessonItem{
 				{ID: "item-cur-keep", ContentText: strPtr(`{"en":"hello","es":"hola"}`)},
 				{ID: "item-cur-new", ContentText: strPtr(`{"en":"brand new","es":"nueva"}`)},
@@ -120,8 +121,9 @@ func TestSubmitDraftCourseRecordsContentInventoryDiff(t *testing.T) {
 		CreatedBy: &author,
 		Status:    entities.ContentStatusDraft,
 		Lessons: []entities.Lesson{{
-			ID:    "lesson-draft-10",
-			Title: "Saludos",
+			ID:               "lesson-draft-10",
+			Title:            "Saludos",
+			LinkedGamesCount: 1,
 			Items: []entities.LessonItem{
 				{ID: "item-10-a", ContentText: strPtr(`{"en":"hello","es":"hola"}`)},
 				{ID: "item-10-b", ContentText: strPtr(`{"en":"goodbye","es":"adiós"}`)},
@@ -200,9 +202,10 @@ func TestSubmitPublishedCourseWithDraftCloneKeepsPublishedLive(t *testing.T) {
 		CreatedBy: &author,
 		Status:    entities.ContentStatusDraft,
 		Lessons: []entities.Lesson{{
-			ID:             "lesson-draft-1",
-			Title:          "Saludos",
-			OriginLessonID: &draftOriginLesson,
+			ID:               "lesson-draft-1",
+			Title:            "Saludos",
+			LinkedGamesCount: 1,
+			OriginLessonID:   &draftOriginLesson,
 			Items: []entities.LessonItem{
 				{
 					ID: "item-draft-1", ContentBankItemID: &bankID, OriginItemID: &draftOriginItem,

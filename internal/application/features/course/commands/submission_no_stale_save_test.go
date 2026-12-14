@@ -14,7 +14,7 @@ func (r *rejectUpdateRepo) Update(context.Context, *entities.Course) error { r.u
 
 func TestSubmissionDoesNotSaveStaleCourseAfterCommit(t *testing.T) {
  owner := "teacher"
- course := &entities.Course{ID:"course", CreatedBy:&owner, Status:entities.ContentStatusDraft}
+ course := &entities.Course{ID:"course", CreatedBy:&owner, Status:entities.ContentStatusDraft, Lessons: []entities.Lesson{{ID:"lesson-1", Title:"Saludos", LinkedGamesCount:1, Items: []entities.LessonItem{{ID:"item-1"}}}}}
  repo := &rejectUpdateRepo{submissionCourseRepo:&submissionCourseRepo{course:course}}
  review := &reviewCourseRepo{course:course}
  result, err := commands.NewSubmitCourseReviewHandler(repo, review).Handle(context.Background(), commands.SubmitCourseReviewCommand{CourseID:course.ID, RequesterID:owner, RequesterRole:entities.RoleInstructor})
