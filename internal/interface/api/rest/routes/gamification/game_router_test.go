@@ -330,10 +330,10 @@ func setupAdminGameRouter() (*echo.Echo, *security.JWTService, *mockGameRouterRe
 	authRequired := restMiddleware.RequireAuth(jwtSvc)
 	rbacEval := access.NewRBACPolicyEvaluator(nil)
 	canTuneGames := restMiddleware.RequirePermission(rbacEval, access.PermGamesTuneLevels)
-	adminOnly := restMiddleware.RequireRole(entities.RoleAdmin)
+	adminOrModerator := restMiddleware.RequireRole(entities.RoleAdmin, entities.RoleModerator)
 
 	v1 := e.Group("/api/v1")
-	r.RegisterRoutes(v1, authRequired, canTuneGames, adminOnly)
+	r.WithRBACEvaluator(rbacEval).RegisterRoutes(v1, authRequired, canTuneGames, adminOrModerator)
 
 	return e, jwtSvc, repo
 }
@@ -364,15 +364,36 @@ func TestGameRouterRBAC_AdminGamesList(t *testing.T) {
 		}
 	})
 
-	t.Run("moderator is rejected from the global games list (403)", func(t *testing.T) {
+	t.Run("moderator receives the global games list (200)", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/api/v1/admin/games", nil)
 		req.Header.Set("Authorization", "Bearer "+modToken)
 		rec := httptest.NewRecorder()
 
 		e.ServeHTTP(rec, req)
 
-		if rec.Code != http.StatusForbidden {
-			t.Fatalf("expected %d for moderator, got %d", http.StatusForbidden, rec.Code)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("expected %d for moderator, got %d", http.StatusOK, rec.Code)
+		}
+	})
+
+	t.Run("moderator with tune_levels permission creates a global game (201)", func(t *testing.T) {
+		payload := map[string]any{
+			"title":              "Global Moderador",
+			"base_archetype":     "match",
+			"time_limit_seconds": 30,
+			"reward_xp":          25,
+		}
+		body, _ := json.Marshal(payload)
+
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/games", bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+modToken)
+		rec := httptest.NewRecorder()
+
+		e.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("expected %d for moderator create, got %d. Body: %s", http.StatusCreated, rec.Code, rec.Body.String())
 		}
 	})
 

@@ -378,7 +378,7 @@ func NewServer(db *gorm.DB) (*Server, error) {
 		legalQuery.NewGetCurrentLegalHandler(legalStore),
 		legalQuery.NewListMyAcceptancesHandler(legalStore),
 	).RegisterRoutes(v1, authRequired, adminOnly)
-	gameRouter.RegisterRoutes(v1, authRequired, canTuneGames, adminOnly)
+	gameRouter.WithRBACEvaluator(rbacEvaluator).RegisterRoutes(v1, authRequired, canTuneGames, adminOrModerator)
 	gameStudentRouter.RegisterRoutes(v1, authRequired)
 	livesRouter.RegisterRoutes(v1, authRequired)
 	progressRouter.RegisterRoutes(v1, authRequired)

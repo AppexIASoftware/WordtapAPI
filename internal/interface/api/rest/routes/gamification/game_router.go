@@ -6,6 +6,7 @@ import (
 
 	"github.com/labstack/echo/v5"
 
+	"github.com/AppexIASoftware/WordtapAPI/internal/application/access"
 	"github.com/AppexIASoftware/WordtapAPI/internal/application/features/gamification/commands"
 	"github.com/AppexIASoftware/WordtapAPI/internal/application/features/gamification/queries"
 	"github.com/AppexIASoftware/WordtapAPI/internal/domain/entities"
@@ -24,6 +25,7 @@ type GameRouter struct {
 	createGlobalGameHandler *commands.CreateGlobalGameHandler
 	updateGlobalGameHandler *commands.UpdateGlobalGameHandler
 	deleteGlobalGameHandler *commands.DeleteGlobalGameHandler
+	rbacEvaluator           *access.RBACPolicyEvaluator
 }
 
 func NewGameRouter(
@@ -58,26 +60,51 @@ func (r *GameRouter) WithReorderHandler(handler *commands.ReorderTeacherGamesHan
 	return r
 }
 
+// WithRBACEvaluator enables the RBAC permission gate on global-games mutations.
+func (r *GameRouter) WithRBACEvaluator(evaluator *access.RBACPolicyEvaluator) *GameRouter {
+	r.rbacEvaluator = evaluator
+	return r
+}
+
+// requireGlobalGamesPermission gates global-games mutations: admin always passes;
+// moderators only with the games:tune_levels RBAC permission enabled in the matrix.
+func (r *GameRouter) requireGlobalGamesPermission(next echo.HandlerFunc) echo.HandlerFunc {
+	return func(c *echo.Context) error {
+		roleVal := c.Get("user_role")
+		roleStr, _ := roleVal.(string)
+		role := entities.UserRole(strings.ToLower(strings.TrimSpace(roleStr)))
+
+		if role == entities.RoleAdmin {
+			return next(c)
+		}
+		if role == entities.RoleModerator && (r.rbacEvaluator == nil || r.rbacEvaluator.IsAllowed(c.Request().Context(), role, access.PermGamesTuneLevels)) {
+			return next(c)
+		}
+		return response.Fail(c, http.StatusForbidden, "No tienes permisos para realizar esta acción.")
+	}
+}
+
 func (r *GameRouter) RegisterRoutes(
 	v1 *echo.Group,
 	authRequired echo.MiddlewareFunc,
-	instructorOrAdmin echo.MiddlewareFunc,
-	adminOnly echo.MiddlewareFunc,
+	canTuneGames echo.MiddlewareFunc,
+	adminOrModerator echo.MiddlewareFunc,
 ) {
 	// Public global games catalog for authenticated users (students, teachers, admins)
 	v1.GET("/games/global", r.ListGlobalGames, authRequired)
 
-	// Admin global games management (platform-wide activities only)
-	v1.GET("/admin/games", r.ListAdminGames, authRequired, adminOnly)
-	v1.POST("/admin/games", r.CreateAdminGame, authRequired, adminOnly)
+	// Global games management (platform-wide activities): staff roles may list;
+	// mutations additionally require the games:tune_levels RBAC permission (moderators).
+	v1.GET("/admin/games", r.ListAdminGames, authRequired, adminOrModerator)
+	v1.POST("/admin/games", r.CreateAdminGame, authRequired, adminOrModerator, r.requireGlobalGamesPermission)
 	if r.reorderHandler != nil {
-		v1.POST("/admin/games/reorder", r.ReorderGames, authRequired, adminOnly)
+		v1.POST("/admin/games/reorder", r.ReorderGames, authRequired, adminOrModerator, r.requireGlobalGamesPermission)
 	}
-	v1.PUT("/admin/games/:id", r.UpdateAdminGame, authRequired, adminOnly)
-	v1.DELETE("/admin/games/:id", r.DeleteAdminGame, authRequired, adminOnly)
+	v1.PUT("/admin/games/:id", r.UpdateAdminGame, authRequired, adminOrModerator, r.requireGlobalGamesPermission)
+	v1.DELETE("/admin/games/:id", r.DeleteAdminGame, authRequired, adminOrModerator, r.requireGlobalGamesPermission)
 
 	group := v1.Group("/teacher/games")
-	group.Use(authRequired, instructorOrAdmin)
+	group.Use(authRequired, canTuneGames)
 
 	group.POST("", r.CreateGame)
 	if r.reorderHandler != nil {

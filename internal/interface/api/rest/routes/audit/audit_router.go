@@ -98,6 +98,7 @@ func (r *AuditRouter) DecideReport(c *echo.Context) error {
 type createReportBody struct {
 	LessonID       *string `json:"lesson_id"`
 	GameQuestionID *string `json:"game_question_id"`
+	GameID         *string `json:"game_id"`
 	Reason         string  `json:"reason"`
 	Description    *string `json:"description"`
 }
@@ -112,6 +113,7 @@ func (r *AuditRouter) CreateReport(c *echo.Context) error {
 		ReporterUserID: userID,
 		LessonID:       body.LessonID,
 		GameQuestionID: body.GameQuestionID,
+		GameID:         body.GameID,
 		Reason:         body.Reason,
 		Description:    body.Description,
 	})
