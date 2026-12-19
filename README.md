@@ -20,6 +20,8 @@ Una vez iniciada la API, use estas direcciones. Los ejemplos suponen `PORT=8080`
 
 Las rutas funcionales usan el prefijo `/api/v1`. En Swagger, abra una operación para consultar su método, parámetros, cuerpo de entrada y respuestas. Para probar una ruta protegida, use **Authorize** con el **token de acceso** de una sesión de Wordtap, sin anteponer `Bearer`. La cuenta también debe tener el rol o permiso que exige la operación. Para una primera prueba sin sesión, ejecute `GET /health` desde Swagger.
 
+![Swagger UI de WordtapAPI con las operaciones agrupadas por dominio, el selector de servidor y el botón Authorize](docs/assets/swagger-ui.png)
+
 Swagger se genera desde anotaciones en comentarios Go (`@Router`, `@Summary`, `@Security`) sobre los [handlers de cada dominio](internal/interface/api/rest/routes/). Después de modificar una anotación, ejecute `go generate ./internal/interface/api/rest/routes/docs` desde la raíz del repositorio. El comando actualiza la especificación embebida `openapi.gen.json`; la configuración global está en `openapi.config.json`. Consulte la [guía de contratos HTTP](docs/api/contratos-api.md) para verificar el resultado y el [índice técnico](docs/index.md) para la arquitectura y las reglas de negocio.
 
 ---
