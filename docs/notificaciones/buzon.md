@@ -1,3 +1,13 @@
+---
+title: Buzón de notificaciones
+owner: TBD
+sources:
+  - internal/application/features/inbox/**
+  - internal/interface/api/rest/routes/notification/**
+verified: TBD
+status: draft
+---
+
 # Notification inbox API
 
 The authenticated inbox reads the existing `notifications` table. It neither creates nor delivers notifications. Each operation uses the bearer token's user ID; another user's ID is treated exactly like an unknown ID.

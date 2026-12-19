@@ -1,3 +1,13 @@
+---
+title: Acceso al contenido de cursos
+owner: TBD
+sources:
+  - internal/interface/api/rest/routes/course/**
+  - internal/interface/api/rest/routes/lesson/**
+verified: TBD
+status: draft
+---
+
 # Course Content Access
 
 ## Scope

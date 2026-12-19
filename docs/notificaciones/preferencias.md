@@ -1,10 +1,20 @@
+---
+title: Preferencias de notificaciones
+owner: TBD
+sources:
+  - internal/application/features/notificationprefs/**
+  - internal/interface/api/rest/routes/notification/preferences.go
+verified: TBD
+status: draft
+---
+
 # Notification preferences API
 
 Authenticated users can read and replace their own reminder preferences. This slice stores configuration only; it does not schedule or deliver notifications.
 
 ## Schema preparation
 
-The executable, additive MySQL artifact is [`sql/notification_schedule_modes.sql`](sql/notification_schedule_modes.sql). It has **not** been applied or tested against MySQL. Before applying it, back up the database, verify `users.id` is `varchar(36)` with character set and collation matching the database defaults, and verify the table and constraint names are unused. Test application and rollback on a disposable database first. The script intentionally fails if the table exists rather than modifying it. Rollback requires stopping writers and dropping only the new table; doing so loses explicitly selected modes but leaves existing preferences and schedules untouched.
+The executable, additive MySQL artifact is [`notification_schedule_modes.sql`](../sql/notification_schedule_modes.sql). It has **not** been applied or tested against MySQL. Before applying it, back up the database, verify `users.id` is `varchar(36)` with character set and collation matching the database defaults, and verify the table and constraint names are unused. Test application and rollback on a disposable database first. The script intentionally fails if the table exists rather than modifying it. Rollback requires stopping writers and dropping only the new table; doing so loses explicitly selected modes but leaves existing preferences and schedules untouched.
 
 Do not use `AUTO_MIGRATE` as a substitute for this reviewed migration. No new environment variables are required; existing MySQL and authentication configuration applies.
 

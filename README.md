@@ -2,9 +2,25 @@
 
 Servicio backend de API REST para la plataforma móvil de aprendizaje de idiomas **WordTap**.
 
+[Swagger y OpenAPI](#documentación-de-la-api) · [Documentación técnica](docs/index.md) · [Entorno local](docs/operations/local-setup.md)
+
 ## Descripción general
 
 WordtapAPI gestiona usuarios, progreso de aprendizaje, sesiones de minijuegos interactivos, notificaciones y procesamiento de pagos o suscripciones. Está desarrollado bajo los principios de **Clean Architecture** (Arquitectura Limpia) y el patrón **CQRS (Command Query Responsibility Segregation)** en Go, utilizando **Echo v5** para el enrutamiento HTTP y **GORM** para la persistencia en MySQL.
+
+## Documentación de la API
+
+Una vez iniciada la API, use estas direcciones. Los ejemplos suponen `PORT=8080`; si usa otro puerto o entorno, cambie la URL base.
+
+| Recurso | URL local | Para qué sirve |
+|---|---|---|
+| Swagger UI | [http://localhost:8080/swagger](http://localhost:8080/swagger) | Explorar y probar operaciones por dominio. |
+| OpenAPI en JSON | [http://localhost:8080/swagger/doc.json](http://localhost:8080/swagger/doc.json) | Consultar o importar la especificación. |
+| Estado del servicio | [http://localhost:8080/api/v1/health](http://localhost:8080/api/v1/health) | Comprobar que la API responde y que MySQL está accesible. |
+
+Las rutas funcionales usan el prefijo `/api/v1`. En Swagger, abra una operación para consultar su método, parámetros, cuerpo de entrada y respuestas. Para probar una ruta protegida, use **Authorize** con el **token de acceso** de una sesión de Wordtap, sin anteponer `Bearer`. La cuenta también debe tener el rol o permiso que exige la operación. Para una primera prueba sin sesión, ejecute `GET /health` desde Swagger.
+
+Swagger se genera desde anotaciones en comentarios Go (`@Router`, `@Summary`, `@Security`) sobre los [handlers de cada dominio](internal/interface/api/rest/routes/). Después de modificar una anotación, ejecute `go generate ./internal/interface/api/rest/routes/docs` desde la raíz del repositorio. El comando actualiza la especificación embebida `openapi.gen.json`; la configuración global está en `openapi.config.json`. Consulte la [guía de contratos HTTP](docs/api/contratos-api.md) para verificar el resultado y el [índice técnico](docs/index.md) para la arquitectura y las reglas de negocio.
 
 ---
 
