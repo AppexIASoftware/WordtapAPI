@@ -65,10 +65,26 @@ type settlePayoutRequest struct {
 	Reference string `json:"reference"`
 }
 
+// @Tags Facturación
+// @Summary Liquidar admin/monetization/orders/{orderId}/settle
+// @Description Acceso: sesión Bearer requerida. Administrador. Implementación: `internal/interface/api/rest/routes/billing/monetization_admin_router.go:SettleOrder`.
+// @ID post_api_v1_admin_monetization_orders_orderId_settle
+// @Security BearerAuth
+// @Params [{"name":"orderId","in":"path","required":true,"schema":{"type":"string"}}]
+// @Responses {"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"type":"object","properties":{"settled":{},"settled_count":{}}}}}},"400":{"description":"Solicitud inválida.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"401":{"description":"No se pudo autenticar la solicitud."},"403":{"description":"Acceso denegado.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"429":{"description":"Límite de solicitudes alcanzado."},"500":{"description":"Error interno.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}}}
+// @Router /api/v1/admin/monetization/orders/{orderId}/settle [post]
 func (r *MonetizationAdminRouter) SettleOrder(c *echo.Context) error {
 	return r.handleSettle(c, "", strings.TrimSpace(c.Param("orderId")))
 }
 
+// @Tags Facturación
+// @Summary Liquidar admin/monetization/teachers/{teacherId}/settle
+// @Description Acceso: sesión Bearer requerida. Administrador. Implementación: `internal/interface/api/rest/routes/billing/monetization_admin_router.go:SettleTeacherOrders`.
+// @ID post_api_v1_admin_monetization_teachers_teacherId_settle
+// @Security BearerAuth
+// @Params [{"name":"teacherId","in":"path","required":true,"schema":{"type":"string"}}]
+// @Responses {"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"type":"object","properties":{"settled":{},"settled_count":{}}}}}},"400":{"description":"Solicitud inválida.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"401":{"description":"No se pudo autenticar la solicitud."},"403":{"description":"Acceso denegado.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"429":{"description":"Límite de solicitudes alcanzado."},"500":{"description":"Error interno.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}}}
+// @Router /api/v1/admin/monetization/teachers/{teacherId}/settle [post]
 func (r *MonetizationAdminRouter) SettleTeacherOrders(c *echo.Context) error {
 	return r.handleSettle(c, strings.TrimSpace(c.Param("teacherId")), "")
 }
@@ -111,6 +127,16 @@ func adminActorScope(c *echo.Context) (string, string, entities.UserRole, error)
 	return userID, scopedTeacherID, role, nil
 }
 
+// @Schema AdminBillingPaymentsSummaryForGetAdminMonetizationPaymentsResponse {"nullable":true,"properties":{"active_subscriptions":{"type":"integer"},"payments":{"items":{"$ref":"#/components/schemas/AdminBillingPaymentRowForGetAdminMonetizationPaymentsResponsePayments"},"nullable":true,"type":"array"},"total_approved_pen_cents":{"type":"integer"},"total_approved_platform_pen_cents":{"type":"integer"},"total_approved_teacher_pen_cents":{"type":"integer"},"total_approved_usd_cents":{"type":"integer"},"total_pending_teacher_pen_cents":{"type":"integer"},"total_settled_teacher_pen_cents":{"type":"integer"},"trialing_subscriptions":{"type":"integer"}},"title":"AdminBillingPaymentsSummaryForGetAdminMonetizationPaymentsResponse","type":"object"}
+// @Schema AdminBillingPaymentRowForGetAdminMonetizationPaymentsResponsePayments {"properties":{"amount_cents":{"type":"integer"},"attempts":{"type":"integer"},"course_id":{"nullable":true,"type":"string"},"created_at":{"format":"date-time","type":"string"},"currency":{"type":"string"},"id":{"type":"string"},"paid_at":{"format":"date-time","nullable":true,"type":"string"},"payout_reference":{"nullable":true,"type":"string"},"payout_status":{"type":"string"},"platform_amount_cents":{"type":"integer"},"product_title":{"type":"string"},"product_type":{"type":"string"},"provider":{"type":"string"},"provider_checkout_id":{"nullable":true,"type":"string"},"settled_at":{"format":"date-time","nullable":true,"type":"string"},"status":{"type":"string"},"subscription_status":{"type":"string"},"teacher_amount_cents":{"type":"integer"},"teacher_id":{"type":"string"},"teacher_name":{"type":"string"},"teacher_split_pct":{"type":"integer"},"user_email":{"type":"string"},"user_id":{"type":"string"},"user_name":{"type":"string"}},"title":"AdminBillingPaymentRowForGetAdminMonetizationPaymentsResponsePayments","type":"object"}
+// @Tags Facturación
+// @Summary Consultar admin/monetization/payments
+// @Description Acceso: sesión Bearer requerida. Docente o administrador. Implementación: `internal/interface/api/rest/routes/billing/monetization_admin_router.go:GetPayments`.
+// @ID get_api_v1_admin_monetization_payments
+// @Security BearerAuth
+// @Params [{"name":"limit","in":"query","schema":{"type":"integer"}}]
+// @Responses {"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/AdminBillingPaymentsSummaryForGetAdminMonetizationPaymentsResponse"}}}},"401":{"description":"No se pudo autenticar la solicitud."},"403":{"description":"Acceso denegado."},"429":{"description":"Límite de solicitudes alcanzado."},"500":{"description":"Error interno.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}}}
+// @Router /api/v1/admin/monetization/payments [get]
 func (r *MonetizationAdminRouter) GetPayments(c *echo.Context) error {
 	_, scopedTeacherID, _, err := adminActorScope(c)
 	if err != nil {
@@ -129,6 +155,16 @@ func (r *MonetizationAdminRouter) GetPayments(c *echo.Context) error {
 	return c.JSON(http.StatusOK, summary)
 }
 
+// @Schema AdminMonetizationOverviewResponse {"properties":{"admob_config":{"properties":{"bannersEnabled":{"type":"boolean"},"interstitialFreq":{"type":"integer"},"rewardedEnabled":{"type":"boolean"}},"title":"AdMobConfigDTO","type":"object"},"courses":{"items":{"$ref":"#/components/schemas/AdminMonetizationCourseRow"},"nullable":true,"type":"array"},"currency":{"type":"string"},"plans_config":{"$ref":"#/components/schemas/PlansConfigDTO"}},"type":"object"}
+// @Schema AdminMonetizationCourseRow {"properties":{"access_tier":{"type":"string"},"author_id":{"type":"string"},"author_name":{"type":"string"},"currency":{"type":"string"},"id":{"type":"string"},"level":{"type":"string"},"pending_teacher_revenue_cents":{"type":"integer"},"platform_revenue_cents":{"type":"integer"},"price_cents":{"type":"integer"},"revenue_cents":{"type":"integer"},"sales":{"type":"integer"},"settled_teacher_revenue_cents":{"type":"integer"},"status":{"type":"string"},"teacher_revenue_cents":{"type":"integer"},"title":{"type":"string"}},"title":"AdminMonetizationCourseRow","type":"object"}
+// @Schema PlansConfigDTO {"properties":{"courseMax":{"type":"number"},"courseMin":{"type":"number"},"currency":{"type":"string"},"exchangeRatePen":{"type":"number"},"freeLives":{"type":"integer"},"gateways":{},"platformSplit":{"type":"integer"},"subPrice":{"type":"number"},"subPriceUsd":{"type":"number"},"teacherSplit":{"type":"integer"},"trialDays":{"type":"integer"}},"title":"PlansConfigDTO","type":"object"}
+// @Tags Facturación
+// @Summary Consultar admin/monetization/overview
+// @Description Acceso: sesión Bearer requerida. Docente o administrador. Implementación: `internal/interface/api/rest/routes/billing/monetization_admin_router.go:GetOverview`.
+// @ID get_api_v1_admin_monetization_overview
+// @Security BearerAuth
+// @Responses {"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/AdminMonetizationOverviewResponse"}}}},"401":{"description":"No se pudo autenticar la solicitud."},"403":{"description":"Acceso denegado."},"429":{"description":"Límite de solicitudes alcanzado."},"500":{"description":"Error interno.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}}}
+// @Router /api/v1/admin/monetization/overview [get]
 func (r *MonetizationAdminRouter) GetOverview(c *echo.Context) error {
 	_, scopedTeacherID, role, err := adminActorScope(c)
 	if err != nil {
@@ -151,6 +187,17 @@ func (r *MonetizationAdminRouter) GetOverview(c *echo.Context) error {
 	})
 }
 
+// @Schema AdminMonetizationTeachersByTeacherIdResponse {"properties":{"courses":{"items":{"$ref":"#/components/schemas/AdminMonetizationCourseRow"},"nullable":true,"type":"array"},"currency":{"type":"string"},"payments_summary":{"$ref":"#/components/schemas/AdminBillingPaymentsSummaryForGetAdminMonetizationTeachersByTeacherIdResponsePaymentsSummary"},"plans_config":{"$ref":"#/components/schemas/PlansConfigDTO"},"teacher_id":{"type":"string"},"teacher_name":{"type":"string"}},"type":"object"}
+// @Schema AdminBillingPaymentsSummaryForGetAdminMonetizationTeachersByTeacherIdResponsePaymentsSummary {"nullable":true,"properties":{"active_subscriptions":{"type":"integer"},"payments":{"items":{"$ref":"#/components/schemas/AdminBillingPaymentRowForGetAdminMonetizationTeachersByTeacherIdResponsePaymentsSummaryPayments"},"nullable":true,"type":"array"},"total_approved_pen_cents":{"type":"integer"},"total_approved_platform_pen_cents":{"type":"integer"},"total_approved_teacher_pen_cents":{"type":"integer"},"total_approved_usd_cents":{"type":"integer"},"total_pending_teacher_pen_cents":{"type":"integer"},"total_settled_teacher_pen_cents":{"type":"integer"},"trialing_subscriptions":{"type":"integer"}},"title":"AdminBillingPaymentsSummaryForGetAdminMonetizationTeachersByTeacherIdResponsePaymentsSummary","type":"object"}
+// @Schema AdminBillingPaymentRowForGetAdminMonetizationTeachersByTeacherIdResponsePaymentsSummaryPayments {"properties":{"amount_cents":{},"attempts":{},"course_id":{},"created_at":{},"currency":{},"id":{},"paid_at":{},"payout_reference":{},"payout_status":{},"platform_amount_cents":{},"product_title":{},"product_type":{},"provider":{},"provider_checkout_id":{},"settled_at":{},"status":{},"subscription_status":{},"teacher_amount_cents":{},"teacher_id":{},"teacher_name":{},"teacher_split_pct":{},"user_email":{},"user_id":{},"user_name":{}},"title":"AdminBillingPaymentRowForGetAdminMonetizationTeachersByTeacherIdResponsePaymentsSummaryPayments","type":"object"}
+// @Tags Facturación
+// @Summary Consultar admin/monetization/teachers/{teacherId}
+// @Description Acceso: sesión Bearer requerida. Docente o administrador. Implementación: `internal/interface/api/rest/routes/billing/monetization_admin_router.go:GetTeacherDetail`.
+// @ID get_api_v1_admin_monetization_teachers_teacherId
+// @Security BearerAuth
+// @Params [{"name":"teacherId","in":"path","required":true,"schema":{"type":"string"}}]
+// @Responses {"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/AdminMonetizationTeachersByTeacherIdResponse"}}}},"400":{"description":"Solicitud inválida.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"401":{"description":"No se pudo autenticar la solicitud."},"403":{"description":"Acceso denegado.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"429":{"description":"Límite de solicitudes alcanzado."},"500":{"description":"Error interno.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}}}
+// @Router /api/v1/admin/monetization/teachers/{teacherId} [get]
 func (r *MonetizationAdminRouter) GetTeacherDetail(c *echo.Context) error {
 	userID, _, role, err := adminActorScope(c)
 	if err != nil {

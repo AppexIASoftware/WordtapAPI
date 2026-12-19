@@ -83,6 +83,14 @@ type GoogleLoginRequest struct {
 }
 
 // LoginWithGoogle maneja POST /api/v1/auth/google
+// @Tags Sesión y cuenta
+// @Summary Iniciar sesión con Google
+// @Description Acceso: sin sesión Bearer. Implementación: `internal/interface/api/rest/routes/auth/auth_router.go:LoginWithGoogle`.
+// @ID post_api_v1_auth_google
+// @Security Public
+// @RequestDTO GoogleLoginRequest required id_token
+// @Responses {"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"nullable":true,"properties":{"access_token":{"type":"string"},"expires_in":{"type":"integer"},"refresh_token":{"type":"string"},"token_type":{"type":"string"},"user":{"$ref":"#/components/schemas/AuthenticatedUserProfile"}},"title":"AuthResultDTO","type":"object"}}}},"400":{"description":"Solicitud inválida.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"401":{"description":"No se pudo autenticar la solicitud.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"403":{"description":"Acceso denegado.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"409":{"description":"Conflicto con el estado actual.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"429":{"description":"Límite de solicitudes alcanzado."}}
+// @Router /api/v1/auth/google [post]
 func (r *AuthRouter) LoginWithGoogle(c *echo.Context) error {
 	var req GoogleLoginRequest
 	if err := c.Bind(&req); err != nil {
@@ -136,6 +144,14 @@ func (r *AuthRouter) LoginWithGoogle(c *echo.Context) error {
 }
 
 // GetMe maneja GET /api/v1/users/me (requiere autenticación Bearer JWT)
+// @Schema UsersMeResponse {"anyOf":[{"properties":{"user":{"$ref":"#/components/schemas/CurrentAccountUser"}},"type":"object"},{"properties":{"access_token":{"type":"string"},"expires_in":{"type":"integer"},"user":{"$ref":"#/components/schemas/CurrentAccountUser"}},"type":"object"}]}
+// @Tags Sesión y cuenta
+// @Summary Consultar la cuenta autenticada
+// @Description Acceso: sesión Bearer requerida. Implementación: `internal/interface/api/rest/routes/auth/auth_router.go:GetMe`.
+// @ID get_api_v1_users_me
+// @Security BearerAuth
+// @Responses {"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/UsersMeResponse"}}}},"401":{"description":"No se pudo autenticar la solicitud.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"403":{"description":"Acceso denegado."},"404":{"description":"Recurso no encontrado.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"429":{"description":"Límite de solicitudes alcanzado."},"500":{"description":"Error interno.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}}}
+// @Router /api/v1/users/me [get]
 func (r *AuthRouter) GetMe(c *echo.Context) error {
 	userIDVal := c.Get("user_id")
 	userID, ok := userIDVal.(string)

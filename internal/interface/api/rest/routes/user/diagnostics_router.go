@@ -87,6 +87,9 @@ func (r *AdminDiagnosticsRouter) loadPolicy(c *echo.Context) entities.SM2Policy 
 }
 
 // GetGlobalDiagnostics handles GET /api/v1/admin/students/diagnostics.
+// @Schema AdminGlobalDiagnostics {"nullable":true,"properties":{"at_risk_students":{"items":{"properties":{"accuracy_percent":{},"due_count":{},"email":{},"id":{},"last_activity_date":{},"learning_level":{},"name":{},"total_attempts":{}},"title":"AdminAtRiskStudent","type":"object"},"nullable":true,"type":"array"},"at_risk_students_count":{"type":"integer"},"avg_accuracy_percent":{"type":"integer"},"courses":{"items":{"properties":{"id":{},"title":{}},"title":"GlobalStumbleCourseOption","type":"object"},"nullable":true,"type":"array"},"critical_terms":{"items":{"properties":{"affected_students":{},"avg_ease_factor":{},"course_id":{},"course_title":{},"fail_rate_percent":{},"item_id":{},"item_kind":{},"term":{},"total_attempts":{},"translation":{}},"title":"AdminGlobalCriticalTerm","type":"object"},"nullable":true,"type":"array"},"critical_threshold":{"type":"integer"},"students_tracked":{"type":"integer"},"total_due_reviews":{"type":"integer"},"total_vocab_records":{"type":"integer"}},"title":"AdminGlobalDiagnostics","type":"object"}
+// @Schema SM2PolicyForGetAdminStudentsSm2PolicyResponse {"properties":{"auto_reminder_cooldown_hours":{"type":"integer"},"auto_reminder_enabled":{"type":"boolean"},"auto_reminder_min_due":{"type":"integer"},"critical_fail_threshold":{"type":"integer"},"first_interval_days":{"type":"integer"},"initial_ease_factor":{"type":"number"},"min_ease_factor":{"type":"number"},"second_interval_days":{"type":"integer"}},"title":"SM2PolicyForGetAdminStudentsSm2PolicyResponse","type":"object"}
+// @Operation get /api/v1/admin/students/diagnostics {"tags":["Usuarios y estudiantes"],"summary":"Consultar admin/students/diagnostics","description":"Acceso: sesión Bearer requerida. Requiere permiso para consultar estudiantes. Implementación: `internal/interface/api/rest/routes/user/diagnostics_router.go:GetGlobalDiagnostics`.","operationId":"get_api_v1_admin_students_diagnostics","security":[{"BearerAuth":[]}],"responses":{"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"properties":{"diagnostics":{"$ref":"#/components/schemas/AdminGlobalDiagnostics"},"policy":{"$ref":"#/components/schemas/SM2PolicyForGetAdminStudentsSm2PolicyResponse"}},"type":"object"}}}},"401":{"description":"No se pudo autenticar la solicitud."},"403":{"description":"Acceso denegado."},"429":{"description":"Límite de solicitudes alcanzado."},"500":{"description":"Error interno.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}}}}
 func (r *AdminDiagnosticsRouter) GetGlobalDiagnostics(c *echo.Context) error {
 	policy := r.loadPolicy(c)
 	diag, err := r.diagRepo.GetGlobalDiagnostics(c.Request().Context(), policy.CriticalFailThreshold)
@@ -100,11 +103,14 @@ func (r *AdminDiagnosticsRouter) GetGlobalDiagnostics(c *echo.Context) error {
 }
 
 // GetSM2Policy handles GET /api/v1/admin/students/sm2-policy.
+// @Operation get /api/v1/admin/students/sm2-policy {"tags":["Usuarios y estudiantes"],"summary":"Consultar admin/students/sm2-policy","description":"Acceso: sesión Bearer requerida. Requiere permiso para consultar estudiantes. Implementación: `internal/interface/api/rest/routes/user/diagnostics_router.go:GetSM2Policy`.","operationId":"get_api_v1_admin_students_sm2_policy","security":[{"BearerAuth":[]}],"responses":{"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/SM2PolicyForGetAdminStudentsSm2PolicyResponse"}}}},"401":{"description":"No se pudo autenticar la solicitud."},"403":{"description":"Acceso denegado."},"429":{"description":"Límite de solicitudes alcanzado."}}}
 func (r *AdminDiagnosticsRouter) GetSM2Policy(c *echo.Context) error {
 	return c.JSON(http.StatusOK, r.loadPolicy(c))
 }
 
 // SaveSM2Policy handles PUT /api/v1/admin/students/sm2-policy.
+// @Schema PutAdminStudentsSm2PolicyRequest {"type":"object","properties":{"initial_ease_factor":{"type":"number"},"min_ease_factor":{"type":"number"},"first_interval_days":{"type":"integer"},"second_interval_days":{"type":"integer"},"critical_fail_threshold":{"type":"integer"},"auto_reminder_enabled":{"type":"boolean"},"auto_reminder_min_due":{"type":"integer"},"auto_reminder_cooldown_hours":{"type":"integer"}}}
+// @Operation put /api/v1/admin/students/sm2-policy {"tags":["Usuarios y estudiantes"],"summary":"Guardar admin/students/sm2-policy","description":"Acceso: sesión Bearer requerida. Administrador. Implementación: `internal/interface/api/rest/routes/user/diagnostics_router.go:SaveSM2Policy`.","operationId":"put_api_v1_admin_students_sm2_policy","security":[{"BearerAuth":[]}],"responses":{"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/SM2PolicyForGetAdminStudentsSm2PolicyResponse"}}}},"400":{"description":"Solicitud inválida.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"401":{"description":"No se pudo autenticar la solicitud."},"403":{"description":"Acceso denegado."},"429":{"description":"Límite de solicitudes alcanzado."},"500":{"description":"Error interno.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}}},"requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/PutAdminStudentsSm2PolicyRequest"}}}}}
 func (r *AdminDiagnosticsRouter) SaveSM2Policy(c *echo.Context) error {
 	var req entities.SM2Policy
 	if err := c.Bind(&req); err != nil {
@@ -143,6 +149,16 @@ type platformStudentVocabLister interface {
 }
 
 // ListStudentVocabulary handles GET /api/v1/admin/students/:id/vocabulary.
+// @Schema AdminStudentsByIdVocabularyResponse {"properties":{"courses":{"items":{"properties":{"id":{"type":"string"},"title":{"type":"string"}},"title":"GlobalStumbleCourseOption","type":"object"},"nullable":true,"type":"array"},"items":{"items":{"$ref":"#/components/schemas/AdminStudentVocabularyItem"},"nullable":true,"type":"array"},"limit":{"type":"integer"},"offset":{"type":"integer"},"total":{"type":"integer"}},"type":"object"}
+// @Schema AdminStudentVocabularyItem {"properties":{"ease_factor":{"type":"number"},"fail_rate_percent":{"type":"integer"},"id":{"type":"string"},"interval_days":{"type":"integer"},"is_difficult":{"type":"boolean"},"item_id":{"type":"string"},"item_kind":{"type":"string"},"last_reviewed_at":{"format":"date-time","nullable":true,"type":"string"},"next_review_date":{"format":"date-time","nullable":true,"type":"string"},"repetition_number":{"type":"integer"},"status":{"type":"string"},"term":{"type":"string"},"times_correct":{"type":"integer"},"times_seen":{"type":"integer"},"translation":{"type":"string"}},"title":"AdminStudentVocabularyItem","type":"object"}
+// @Tags Usuarios y estudiantes
+// @Summary Listar admin/students/{id}/vocabulary
+// @Description Acceso: sesión Bearer requerida. Requiere permiso para consultar estudiantes. Implementación: `internal/interface/api/rest/routes/user/diagnostics_router.go:ListStudentVocabulary`.
+// @ID get_api_v1_admin_students_id_vocabulary
+// @Security BearerAuth
+// @Params [{"name":"id","in":"path","required":true,"schema":{"type":"string"}},{"name":"filter","in":"query","schema":{"type":"string"}},{"name":"q","in":"query","schema":{"type":"string"}},{"name":"limit","in":"query","schema":{"type":"string"}},{"name":"offset","in":"query","schema":{"type":"string"}},{"name":"course_id","in":"query","schema":{"type":"string"}}]
+// @Responses {"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/AdminStudentsByIdVocabularyResponse"}}}},"400":{"description":"Solicitud inválida.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"401":{"description":"No se pudo autenticar la solicitud."},"403":{"description":"Acceso denegado."},"404":{"description":"Recurso no encontrado.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"429":{"description":"Límite de solicitudes alcanzado."},"500":{"description":"Error interno.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}}}
+// @Router /api/v1/admin/students/{id}/vocabulary [get]
 func (r *AdminDiagnosticsRouter) ListStudentVocabulary(c *echo.Context) error {
 	studentID := strings.TrimSpace(c.Param("id"))
 	if studentID == "" {
@@ -207,6 +223,15 @@ type reinforceStudentRequest struct {
 }
 
 // ReinforceStudent handles POST /api/v1/admin/students/:id/reinforce.
+// @Tags Usuarios y estudiantes
+// @Summary Enviar refuerzo admin/students/{id}/reinforce
+// @Description Acceso: sesión Bearer requerida. Requiere permiso para gestionar el estado del estudiante. Implementación: `internal/interface/api/rest/routes/user/diagnostics_router.go:ReinforceStudent`.
+// @ID post_api_v1_admin_students_id_reinforce
+// @Security BearerAuth
+// @Params [{"name":"id","in":"path","required":true,"schema":{"type":"string"}}]
+// @Request {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/PostAdminStudentsByIdReinforceRequest"}}}}
+// @Responses {"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ReinforceStudentTermsResult"}}}},"400":{"description":"Solicitud inválida.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"401":{"description":"No se pudo autenticar la solicitud."},"403":{"description":"Acceso denegado."},"429":{"description":"Límite de solicitudes alcanzado."}}
+// @Router /api/v1/admin/students/{id}/reinforce [post]
 func (r *AdminDiagnosticsRouter) ReinforceStudent(c *echo.Context) error {
 	studentID := strings.TrimSpace(c.Param("id"))
 	if studentID == "" {
@@ -239,6 +264,18 @@ func (r *AdminDiagnosticsRouter) ReinforceStudent(c *echo.Context) error {
 }
 
 // ListGlobalStumbles handles GET /api/v1/admin/students/stumbles.
+// @Schema NullableStudentStumblesResult {"nullable":true,"properties":{"courses":{"items":{"properties":{"id":{"type":"string"},"title":{"type":"string"}},"title":"GlobalStumbleCourseOption","type":"object"},"nullable":true,"type":"array"},"policy":{"$ref":"#/components/schemas/SM2PolicyForGetAdminStudentsStumblesResponsePolicy"},"target_counts":{"properties":{"all":{"type":"integer"},"struggling":{"type":"integer"}},"title":"GlobalStumbleTargetCounts","type":"object"},"terms":{"items":{"$ref":"#/components/schemas/AdminGlobalCriticalTerm"},"nullable":true,"type":"array"},"threshold":{"type":"integer"}},"title":"NullableStudentStumblesResult","type":"object"}
+// @Schema StudentStumblesResult {"properties":{"courses":{"items":{"properties":{"id":{"type":"string"},"title":{"type":"string"}},"title":"GlobalStumbleCourseOption","type":"object"},"nullable":true,"type":"array"},"policy":{"$ref":"#/components/schemas/SM2PolicyForGetAdminStudentsStumblesResponsePolicy"},"target_counts":{"properties":{"all":{"type":"integer"},"struggling":{"type":"integer"}},"title":"GlobalStumbleTargetCounts","type":"object"},"terms":{"items":{"$ref":"#/components/schemas/AdminGlobalCriticalTerm"},"nullable":true,"type":"array"},"threshold":{"type":"integer"}},"title":"StudentStumblesResult","type":"object"}
+// @Schema SM2PolicyForGetAdminStudentsStumblesResponsePolicy {"nullable":true,"properties":{"auto_reminder_cooldown_hours":{"type":"integer"},"auto_reminder_enabled":{"type":"boolean"},"auto_reminder_min_due":{"type":"integer"},"critical_fail_threshold":{"type":"integer"},"first_interval_days":{"type":"integer"},"initial_ease_factor":{"type":"number"},"min_ease_factor":{"type":"number"},"second_interval_days":{"type":"integer"}},"title":"SM2PolicyForGetAdminStudentsStumblesResponsePolicy","type":"object"}
+// @Schema AdminGlobalCriticalTerm {"properties":{"affected_students":{"type":"integer"},"avg_ease_factor":{"type":"number"},"course_id":{"type":"string"},"course_title":{"type":"string"},"fail_rate_percent":{"type":"integer"},"item_id":{"type":"string"},"item_kind":{"type":"string"},"term":{"type":"string"},"total_attempts":{"type":"integer"},"translation":{"type":"string"}},"title":"AdminGlobalCriticalTerm","type":"object"}
+// @Tags Usuarios y estudiantes
+// @Summary Listar admin/students/stumbles
+// @Description Acceso: sesión Bearer requerida. Requiere permiso para consultar estudiantes. Implementación: `internal/interface/api/rest/routes/user/diagnostics_router.go:ListGlobalStumbles`.
+// @ID get_api_v1_admin_students_stumbles
+// @Security BearerAuth
+// @Params [{"name":"min_fail","in":"query","schema":{"type":"integer"}},{"name":"course_id","in":"query","schema":{"type":"string"}},{"name":"level","in":"query","schema":{"type":"string"}},{"name":"q","in":"query","schema":{"type":"string"}}]
+// @Responses {"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"anyOf":[{"$ref":"#/components/schemas/NullableStudentStumblesResult"},{"$ref":"#/components/schemas/StudentStumblesResult"}]}}}},"401":{"description":"No se pudo autenticar la solicitud."},"403":{"description":"Acceso denegado."},"429":{"description":"Límite de solicitudes alcanzado."},"500":{"description":"Error interno.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}}}
+// @Router /api/v1/admin/students/stumbles [get]
 func (r *AdminDiagnosticsRouter) ListGlobalStumbles(c *echo.Context) error {
 	policy := r.loadPolicy(c)
 	minFail := policy.CriticalFailThreshold
@@ -296,6 +333,15 @@ type bulkReinforceStudentsRequest struct {
 }
 
 // BulkReinforceStudents handles POST /api/v1/admin/students/reinforce for Admin and Moderator roles.
+// @Schema PostAdminStudentsReinforceRequest {"type":"object","properties":{"terms":{"type":"array","items":{"type":"object","properties":{"item_id":{"type":"string"},"item_kind":{"type":"string"},"term":{"type":"string"}}}},"course_id":{"type":"string"},"level":{"type":"string"},"target":{"type":"string"},"game_key":{"type":"string"},"title":{"type":"string"},"message":{"type":"string"}}}
+// @Tags Usuarios y estudiantes
+// @Summary Operar sobre admin/students/reinforce
+// @Description Acceso: sesión Bearer requerida. Requiere permiso para gestionar el estado del estudiante. Implementación: `internal/interface/api/rest/routes/user/diagnostics_router.go:BulkReinforceStudents`.
+// @ID post_api_v1_admin_students_reinforce
+// @Security BearerAuth
+// @Request {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/PostAdminStudentsReinforceRequest"}}}}
+// @Responses {"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ReinforceStudentTermsResult"}}}},"400":{"description":"Solicitud inválida.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"401":{"description":"No se pudo autenticar la solicitud."},"403":{"description":"Acceso denegado."},"429":{"description":"Límite de solicitudes alcanzado."},"500":{"description":"Error interno.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"501":{"description":"Not Implemented","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}}}
+// @Router /api/v1/admin/students/reinforce [post]
 func (r *AdminDiagnosticsRouter) BulkReinforceStudents(c *echo.Context) error {
 	var req bulkReinforceStudentsRequest
 	if err := c.Bind(&req); err != nil {

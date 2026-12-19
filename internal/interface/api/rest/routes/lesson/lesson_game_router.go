@@ -66,6 +66,15 @@ type UpdateLessonGameRequest struct {
 }
 
 // List handles GET /api/v1/lessons/:id/games.
+// @Schema LessonGameDTOForGetLessonsByIdGamesResponse {"properties":{"allowed_mistakes":{"type":"integer"},"base_archetype":{"type":"string"},"description":{"nullable":true,"type":"string"},"game_id":{"type":"string"},"id":{"type":"string"},"is_active":{"type":"boolean"},"is_completed":{"type":"boolean"},"is_global":{"type":"boolean"},"is_locked":{"type":"boolean"},"is_required":{"type":"boolean"},"item_count":{"type":"integer"},"level":{"type":"string"},"level_warning":{"type":"string"},"owner_type":{"type":"string"},"reward_xp":{"type":"integer"},"sort_order":{"type":"integer"},"time_limit_seconds":{"type":"integer"},"title":{"type":"string"},"usage_count":{"type":"integer"},"words":{"items":{},"nullable":true,"type":"array"}},"title":"LessonGameDTOForGetLessonsByIdGamesResponse","type":"object"}
+// @Tags Lecciones
+// @Summary Listar lessons/{id}/games
+// @Description Acceso: sesión Bearer requerida. Implementación: `internal/interface/api/rest/routes/lesson/lesson_game_router.go:List`.
+// @ID get_api_v1_lessons_id_games
+// @Security BearerAuth
+// @Params [{"name":"id","in":"path","required":true,"schema":{"type":"string"}}]
+// @Responses {"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"properties":{"data":{"items":{"$ref":"#/components/schemas/LessonGameDTOForGetLessonsByIdGamesResponse"},"nullable":true,"type":"array"},"success":{"type":"boolean"}},"type":"object"}}}},"400":{"description":"Solicitud inválida.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"401":{"description":"No se pudo autenticar la solicitud."},"403":{"description":"Acceso denegado.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"404":{"description":"Recurso no encontrado.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"409":{"description":"Conflicto con el estado actual.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"422":{"description":"Datos no procesables."},"429":{"description":"Límite de solicitudes alcanzado."}}
+// @Router /api/v1/lessons/{id}/games [get]
 func (r *LessonGameRouter) List(c *echo.Context) error {
 	lessonID := c.Param("id")
 	userID, _ := c.Get("user_id").(string)
@@ -87,6 +96,16 @@ func (r *LessonGameRouter) List(c *echo.Context) error {
 }
 
 // Link handles POST /api/v1/lessons/:id/games.
+// @Schema LessonGameDTOForPostLessonsByIdGamesResponse {"properties":{"allowed_mistakes":{"type":"integer"},"base_archetype":{"type":"string"},"description":{"nullable":true,"type":"string"},"game_id":{"type":"string"},"id":{"type":"string"},"is_active":{"type":"boolean"},"is_completed":{"type":"boolean"},"is_global":{"type":"boolean"},"is_locked":{"type":"boolean"},"is_required":{"type":"boolean"},"item_count":{"type":"integer"},"level":{"type":"string"},"level_warning":{"type":"string"},"owner_type":{"type":"string"},"reward_xp":{"type":"integer"},"sort_order":{"type":"integer"},"time_limit_seconds":{"type":"integer"},"title":{"type":"string"},"usage_count":{"type":"integer"},"words":{"items":{"properties":{"en":{},"es":{},"id":{},"item_kind":{},"term":{},"translation":{}},"title":"Word","type":"object"},"nullable":true,"type":"array"}},"title":"LessonGameDTOForPostLessonsByIdGamesResponse","type":"object"}
+// @Tags Lecciones
+// @Summary Vincular lessons/{id}/games
+// @Description Acceso: sesión Bearer requerida. Docente o administrador. Implementación: `internal/interface/api/rest/routes/lesson/lesson_game_router.go:Link`.
+// @ID post_api_v1_lessons_id_games
+// @Security BearerAuth
+// @Params [{"name":"id","in":"path","required":true,"schema":{"type":"string"}}]
+// @RequestDTO LinkLessonGameRequest required
+// @Responses {"201":{"description":"Recurso creado.","content":{"application/json":{"schema":{"properties":{"data":{"$ref":"#/components/schemas/LessonGameDTOForPostLessonsByIdGamesResponse"},"success":{"type":"boolean"}},"type":"object"}}}},"400":{"description":"Solicitud inválida.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"401":{"description":"No se pudo autenticar la solicitud."},"403":{"description":"Acceso denegado.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"404":{"description":"Recurso no encontrado.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"409":{"description":"Conflicto con el estado actual.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"422":{"description":"Datos no procesables."},"429":{"description":"Límite de solicitudes alcanzado."}}
+// @Router /api/v1/lessons/{id}/games [post]
 func (r *LessonGameRouter) Link(c *echo.Context) error {
 	lessonID := c.Param("id")
 	userID, _ := c.Get("user_id").(string)
@@ -116,6 +135,15 @@ func (r *LessonGameRouter) Link(c *echo.Context) error {
 }
 
 // Update handles PATCH /api/v1/lessons/:id/games/:game_id.
+// @Tags Lecciones
+// @Summary Actualizar lessons/{id}/games/{game_id}
+// @Description Acceso: sesión Bearer requerida. Docente o administrador. Implementación: `internal/interface/api/rest/routes/lesson/lesson_game_router.go:Update`.
+// @ID patch_api_v1_lessons_id_games_game_id
+// @Security BearerAuth
+// @Params [{"name":"id","in":"path","required":true,"schema":{"type":"string"}},{"name":"game_id","in":"path","required":true,"schema":{"type":"string"}}]
+// @RequestDTO UpdateLessonGameRequest required
+// @Responses {"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"properties":{"data":{"$ref":"#/components/schemas/LessonGameDTOForPostLessonsByIdGamesResponse"},"success":{"type":"boolean"}},"type":"object"}}}},"400":{"description":"Solicitud inválida.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"401":{"description":"No se pudo autenticar la solicitud."},"403":{"description":"Acceso denegado.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"404":{"description":"Recurso no encontrado.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"409":{"description":"Conflicto con el estado actual.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"422":{"description":"Datos no procesables."},"429":{"description":"Límite de solicitudes alcanzado."}}
+// @Router /api/v1/lessons/{id}/games/{game_id} [patch]
 func (r *LessonGameRouter) Update(c *echo.Context) error {
 	lessonID := c.Param("id")
 	gameID := c.Param("game_id")
@@ -146,6 +174,14 @@ func (r *LessonGameRouter) Update(c *echo.Context) error {
 }
 
 // Unlink handles DELETE /api/v1/lessons/:id/games/:game_id.
+// @Tags Lecciones
+// @Summary Desvincular lessons/{id}/games/{game_id}
+// @Description Acceso: sesión Bearer requerida. Docente o administrador. Implementación: `internal/interface/api/rest/routes/lesson/lesson_game_router.go:Unlink`.
+// @ID delete_api_v1_lessons_id_games_game_id
+// @Security BearerAuth
+// @Params [{"name":"id","in":"path","required":true,"schema":{"type":"string"}},{"name":"game_id","in":"path","required":true,"schema":{"type":"string"}}]
+// @Responses {"204":{"description":"Operación exitosa sin cuerpo."},"400":{"description":"Solicitud inválida.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"401":{"description":"No se pudo autenticar la solicitud."},"403":{"description":"Acceso denegado.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"404":{"description":"Recurso no encontrado.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"409":{"description":"Conflicto con el estado actual.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"422":{"description":"Datos no procesables."},"429":{"description":"Límite de solicitudes alcanzado."}}
+// @Router /api/v1/lessons/{id}/games/{game_id} [delete]
 func (r *LessonGameRouter) Unlink(c *echo.Context) error {
 	lessonID := c.Param("id")
 	gameID := c.Param("game_id")

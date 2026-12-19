@@ -102,6 +102,8 @@ type UpdateVaultItemRequest struct {
 	Metadata    *string `json:"metadata"`
 }
 
+// @Schema ContentBankTypeForGetVaultTypesResponse {"properties":{"color_theme":{"type":"string"},"created_at":{"format":"date-time","type":"string"},"description":{"nullable":true,"type":"string"},"display_name":{"type":"string"},"is_active":{"type":"boolean"},"slug":{"type":"string"}},"title":"ContentBankTypeForGetVaultTypesResponse","type":"object"}
+// @Operation get /api/v1/vault/types {"tags":["Content Vault"],"summary":"Listar vault/types","description":"Acceso: sesión Bearer requerida. Docente, administrador o moderador. Implementación: `internal/interface/api/rest/routes/vault/vault_router.go:ListTypes`.","operationId":"get_api_v1_vault_types","security":[{"BearerAuth":[]}],"responses":{"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"items":{"$ref":"#/components/schemas/ContentBankTypeForGetVaultTypesResponse"},"nullable":true,"type":"array"}}}},"401":{"description":"No se pudo autenticar la solicitud."},"403":{"description":"Acceso denegado."},"429":{"description":"Límite de solicitudes alcanzado."},"500":{"description":"Error interno.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}}}}
 func (r *VaultRouter) ListTypes(c *echo.Context) error {
 	types, err := r.listTypesHandler.Handle(c.Request().Context())
 	if err != nil {
@@ -110,6 +112,8 @@ func (r *VaultRouter) ListTypes(c *echo.Context) error {
 	return c.JSON(http.StatusOK, types)
 }
 
+// @Schema ContentCategoryForGetVaultCategoriesResponse {"properties":{"created_at":{"format":"date-time","type":"string"},"description":{"nullable":true,"type":"string"},"id":{"type":"string"},"is_active":{"type":"boolean"},"name":{"type":"string"},"slug":{"type":"string"}},"title":"ContentCategoryForGetVaultCategoriesResponse","type":"object"}
+// @Operation get /api/v1/vault/categories {"tags":["Content Vault"],"summary":"Listar vault/categories","description":"Acceso: sesión Bearer requerida. Docente, administrador o moderador. Implementación: `internal/interface/api/rest/routes/vault/vault_router.go:ListCategories`.","operationId":"get_api_v1_vault_categories","security":[{"BearerAuth":[]}],"responses":{"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"items":{"$ref":"#/components/schemas/ContentCategoryForGetVaultCategoriesResponse"},"nullable":true,"type":"array"}}}},"401":{"description":"No se pudo autenticar la solicitud."},"403":{"description":"Acceso denegado."},"429":{"description":"Límite de solicitudes alcanzado."},"500":{"description":"Error interno.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}}}}
 func (r *VaultRouter) ListCategories(c *echo.Context) error {
 	categories, err := r.listCategoriesHandler.Handle(c.Request().Context())
 	if err != nil {
@@ -123,6 +127,8 @@ type CreateVaultCategoryRequest struct {
 	Description *string `json:"description"`
 }
 
+// @Schema ContentCategoryForPostVaultCategoriesResponse {"nullable":true,"properties":{"created_at":{"format":"date-time","type":"string"},"description":{"nullable":true,"type":"string"},"id":{"type":"string"},"is_active":{"type":"boolean"},"name":{"type":"string"},"slug":{"type":"string"}},"title":"ContentCategoryForPostVaultCategoriesResponse","type":"object"}
+// @Operation post /api/v1/vault/categories {"tags":["Content Vault"],"summary":"Crear vault/categories","description":"Acceso: sesión Bearer requerida. Docente, administrador o moderador. Implementación: `internal/interface/api/rest/routes/vault/vault_router.go:CreateCategory`.","operationId":"post_api_v1_vault_categories","security":[{"BearerAuth":[]}],"responses":{"201":{"description":"Recurso creado.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ContentCategoryForPostVaultCategoriesResponse"}}}},"400":{"description":"Solicitud inválida.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"401":{"description":"No se pudo autenticar la solicitud."},"403":{"description":"Acceso denegado."},"429":{"description":"Límite de solicitudes alcanzado."}},"requestBody":{"required":true,"content":{"application/json":{"schema":{"type":"object","properties":{"name":{"type":"string"},"description":{"type":"string","nullable":true}}}}}}}
 func (r *VaultRouter) CreateCategory(c *echo.Context) error {
 	var req CreateVaultCategoryRequest
 	if err := c.Bind(&req); err != nil {
@@ -140,6 +146,7 @@ func (r *VaultRouter) CreateCategory(c *echo.Context) error {
 	return c.JSON(http.StatusCreated, category)
 }
 
+// @Operation get /api/v1/vault/items {"tags":["Content Vault"],"summary":"Listar vault/items","description":"Acceso: sesión Bearer requerida. Docente, administrador o moderador. Implementación: `internal/interface/api/rest/routes/vault/vault_router.go:ListOfficialItems`.","operationId":"get_api_v1_vault_items","security":[{"BearerAuth":[]}],"responses":{"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"nullable":true,"properties":{"items":{"items":{"$ref":"#/components/schemas/ContentBankItemForGetVaultItemsResponse"},"nullable":true,"type":"array"},"total":{"type":"integer"}},"title":"ListVaultItemsResult","type":"object"}}}},"401":{"description":"No se pudo autenticar la solicitud."},"403":{"description":"Acceso denegado."},"429":{"description":"Límite de solicitudes alcanzado."},"500":{"description":"Error interno.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}}},"parameters":[{"name":"limit","in":"query","schema":{"type":"integer"}},{"name":"offset","in":"query","schema":{"type":"integer"}},{"name":"difficulty","in":"query","schema":{"type":"integer"}},{"name":"bank_type","in":"query","schema":{"type":"string"}},{"name":"category_id","in":"query","schema":{"type":"string"}},{"name":"category","in":"query","schema":{"type":"string"}},{"name":"cefr_level","in":"query","schema":{"type":"string"}},{"name":"q","in":"query","schema":{"type":"string"}}]}
 func (r *VaultRouter) ListOfficialItems(c *echo.Context) error {
 	userID, _ := c.Get("user_id").(string)
 	roleStr, _ := c.Get("user_role").(string)
@@ -194,6 +201,7 @@ func (r *VaultRouter) ListOfficialItems(c *echo.Context) error {
 	return c.JSON(http.StatusOK, res)
 }
 
+// @Operation post /api/v1/vault/items {"tags":["Content Vault"],"summary":"Crear vault/items","description":"Acceso: sesión Bearer requerida. Administrador o moderador. Implementación: `internal/interface/api/rest/routes/vault/vault_router.go:CreateOfficialItem`.","operationId":"post_api_v1_vault_items","security":[{"BearerAuth":[]}],"responses":{"201":{"description":"Recurso creado.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ContentBankItemForPostVaultItemsResponse"}}}},"400":{"description":"Solicitud inválida.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"401":{"description":"No se pudo autenticar la solicitud."},"403":{"description":"Acceso denegado."},"429":{"description":"Límite de solicitudes alcanzado."}},"requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/PostVaultItemsRequest"}}}}}
 func (r *VaultRouter) CreateOfficialItem(c *echo.Context) error {
 	userID, _ := c.Get("user_id").(string)
 	roleStr, _ := c.Get("user_role").(string)
@@ -228,6 +236,7 @@ func (r *VaultRouter) CreateOfficialItem(c *echo.Context) error {
 	return c.JSON(http.StatusCreated, item)
 }
 
+// @Operation put /api/v1/vault/items/{id} {"tags":["Content Vault"],"summary":"Actualizar vault/items/{id}","description":"Acceso: sesión Bearer requerida. Administrador o moderador. Implementación: `internal/interface/api/rest/routes/vault/vault_router.go:UpdateOfficialItem`.","operationId":"put_api_v1_vault_items_id","security":[{"BearerAuth":[]}],"responses":{"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ContentBankItemForPostVaultItemsResponse"}}}},"400":{"description":"Solicitud inválida.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"401":{"description":"No se pudo autenticar la solicitud."},"403":{"description":"Acceso denegado."},"429":{"description":"Límite de solicitudes alcanzado."}},"parameters":[{"name":"id","in":"path","required":true,"schema":{"type":"string"}}],"requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/PutVaultItemsByIdRequest"}}}}}
 func (r *VaultRouter) UpdateOfficialItem(c *echo.Context) error {
 	userID, _ := c.Get("user_id").(string)
 	roleStr, _ := c.Get("user_role").(string)
@@ -263,6 +272,7 @@ func (r *VaultRouter) UpdateOfficialItem(c *echo.Context) error {
 	return c.JSON(http.StatusOK, item)
 }
 
+// @Operation delete /api/v1/vault/items/{id} {"tags":["Content Vault"],"summary":"Eliminar vault/items/{id}","description":"Acceso: sesión Bearer requerida. Administrador o moderador. Implementación: `internal/interface/api/rest/routes/vault/vault_router.go:DeleteOfficialItem`.","operationId":"delete_api_v1_vault_items_id","security":[{"BearerAuth":[]}],"responses":{"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"properties":{"deleted":{"type":"boolean"},"id":{"type":"string"}},"type":"object"}}}},"400":{"description":"Solicitud inválida.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"401":{"description":"No se pudo autenticar la solicitud."},"403":{"description":"Acceso denegado."},"429":{"description":"Límite de solicitudes alcanzado."}},"parameters":[{"name":"id","in":"path","required":true,"schema":{"type":"string"}}]}
 func (r *VaultRouter) DeleteOfficialItem(c *echo.Context) error {
 	userID, _ := c.Get("user_id").(string)
 	roleStr, _ := c.Get("user_role").(string)
@@ -282,6 +292,8 @@ func (r *VaultRouter) DeleteOfficialItem(c *echo.Context) error {
 	return c.JSON(http.StatusOK, map[string]any{"deleted": true, "id": id})
 }
 
+// @Schema ContentBankItemForGetVaultItemsResponse {"properties":{"author":{"$ref":"#/components/schemas/TeacherVaultAuthor"},"bank_type":{"type":"string"},"bank_type_ref":{"nullable":true,"properties":{"color_theme":{},"created_at":{},"description":{},"display_name":{},"is_active":{},"slug":{}},"title":"ContentBankType","type":"object"},"category":{"nullable":true,"properties":{"created_at":{},"description":{},"id":{},"is_active":{},"name":{},"slug":{}},"title":"ContentCategory","type":"object"},"category_id":{"nullable":true,"type":"string"},"cefr_level":{"type":"string"},"created_at":{"format":"date-time","type":"string"},"created_by":{"nullable":true,"type":"string"},"difficulty":{"type":"integer"},"explanation":{"nullable":true,"type":"string"},"id":{"type":"string"},"ipa":{"nullable":true,"type":"string"},"metadata":{"type":"string"},"prompt_text":{"type":"string"},"source_lang":{"type":"string"},"status":{"type":"string"},"target_lang":{"type":"string"},"target_text":{"type":"string"},"updated_at":{"format":"date-time","type":"string"}},"title":"ContentBankItemForGetVaultItemsResponse","type":"object"}
+// @Operation get /api/v1/teacher/vault/items {"tags":["Content Vault"],"summary":"Listar teacher/vault/items","description":"Acceso: sesión Bearer requerida. Docente o administrador. Implementación: `internal/interface/api/rest/routes/vault/vault_router.go:ListTeacherPrivateItems`.","operationId":"get_api_v1_teacher_vault_items","security":[{"BearerAuth":[]}],"responses":{"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"nullable":true,"properties":{"items":{"items":{"$ref":"#/components/schemas/ContentBankItemForGetVaultItemsResponse"},"nullable":true,"type":"array"},"total":{"type":"integer"}},"title":"ListVaultItemsResult","type":"object"}}}},"401":{"description":"No se pudo autenticar la solicitud."},"403":{"description":"Acceso denegado."},"429":{"description":"Límite de solicitudes alcanzado."},"500":{"description":"Error interno.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}}},"parameters":[{"name":"limit","in":"query","schema":{"type":"integer"}},{"name":"offset","in":"query","schema":{"type":"integer"}},{"name":"difficulty","in":"query","schema":{"type":"integer"}},{"name":"bank_type","in":"query","schema":{"type":"string"}},{"name":"category_id","in":"query","schema":{"type":"string"}},{"name":"category","in":"query","schema":{"type":"string"}},{"name":"cefr_level","in":"query","schema":{"type":"string"}},{"name":"q","in":"query","schema":{"type":"string"}}]}
 func (r *VaultRouter) ListTeacherPrivateItems(c *echo.Context) error {
 	userID, _ := c.Get("user_id").(string)
 	roleStr, _ := c.Get("user_role").(string)
@@ -337,6 +349,10 @@ func (r *VaultRouter) ListTeacherPrivateItems(c *echo.Context) error {
 	return c.JSON(http.StatusOK, res)
 }
 
+// @Schema ContentBankItemForPostVaultItemsResponse {"nullable":true,"properties":{"author":{"$ref":"#/components/schemas/CurrentAccountUser"},"bank_type":{"type":"string"},"bank_type_ref":{"$ref":"#/components/schemas/ContentBankTypeForPostTeacherVaultItemsResponseBankTypeRef"},"category":{"$ref":"#/components/schemas/ContentCategoryForPostVaultCategoriesResponse"},"category_id":{"nullable":true,"type":"string"},"cefr_level":{"type":"string"},"created_at":{"format":"date-time","type":"string"},"created_by":{"nullable":true,"type":"string"},"difficulty":{"type":"integer"},"explanation":{"nullable":true,"type":"string"},"id":{"type":"string"},"ipa":{"nullable":true,"type":"string"},"metadata":{"type":"string"},"prompt_text":{"type":"string"},"source_lang":{"type":"string"},"status":{"type":"string"},"target_lang":{"type":"string"},"target_text":{"type":"string"},"updated_at":{"format":"date-time","type":"string"}},"title":"ContentBankItemForPostVaultItemsResponse","type":"object"}
+// @Schema PostVaultItemsRequest {"type":"object","properties":{"bank_type":{"type":"string"},"category_id":{"type":"string","nullable":true},"prompt_text":{"type":"string"},"target_text":{"type":"string"},"ipa":{"type":"string","nullable":true},"cefr_level":{"type":"string"},"difficulty":{"type":"integer"},"explanation":{"type":"string","nullable":true},"metadata":{"type":"string"}}}
+// @Schema ContentBankTypeForPostTeacherVaultItemsResponseBankTypeRef {"nullable":true,"properties":{"color_theme":{"type":"string"},"created_at":{"format":"date-time","type":"string"},"description":{"nullable":true,"type":"string"},"display_name":{"type":"string"},"is_active":{"type":"boolean"},"slug":{"type":"string"}},"title":"ContentBankTypeForPostTeacherVaultItemsResponseBankTypeRef","type":"object"}
+// @Operation post /api/v1/teacher/vault/items {"tags":["Content Vault"],"summary":"Crear teacher/vault/items","description":"Acceso: sesión Bearer requerida. Docente o administrador. Implementación: `internal/interface/api/rest/routes/vault/vault_router.go:CreateTeacherPrivateItem`.","operationId":"post_api_v1_teacher_vault_items","security":[{"BearerAuth":[]}],"responses":{"201":{"description":"Recurso creado.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ContentBankItemForPostVaultItemsResponse"}}}},"400":{"description":"Solicitud inválida.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"401":{"description":"No se pudo autenticar la solicitud."},"403":{"description":"Acceso denegado."},"429":{"description":"Límite de solicitudes alcanzado."}},"requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/PostVaultItemsRequest"}}}}}
 func (r *VaultRouter) CreateTeacherPrivateItem(c *echo.Context) error {
 	userID, _ := c.Get("user_id").(string)
 	roleStr, _ := c.Get("user_role").(string)
@@ -366,6 +382,8 @@ func (r *VaultRouter) CreateTeacherPrivateItem(c *echo.Context) error {
 	return c.JSON(http.StatusCreated, item)
 }
 
+// @Schema PutVaultItemsByIdRequest {"type":"object","properties":{"bank_type":{"type":"string","nullable":true},"category_id":{"type":"object"},"prompt_text":{"type":"string","nullable":true},"target_text":{"type":"string","nullable":true},"ipa":{"type":"string","nullable":true},"cefr_level":{"type":"string","nullable":true},"difficulty":{"type":"integer","nullable":true},"explanation":{"type":"string","nullable":true},"metadata":{"type":"string","nullable":true}}}
+// @Operation put /api/v1/teacher/vault/items/{id} {"tags":["Content Vault"],"summary":"Actualizar teacher/vault/items/{id}","description":"Acceso: sesión Bearer requerida. Docente o administrador. Implementación: `internal/interface/api/rest/routes/vault/vault_router.go:UpdateTeacherPrivateItem`.","operationId":"put_api_v1_teacher_vault_items_id","security":[{"BearerAuth":[]}],"responses":{"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ContentBankItemForPostVaultItemsResponse"}}}},"400":{"description":"Solicitud inválida.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"401":{"description":"No se pudo autenticar la solicitud."},"403":{"description":"Acceso denegado."},"429":{"description":"Límite de solicitudes alcanzado."}},"parameters":[{"name":"id","in":"path","required":true,"schema":{"type":"string"}}],"requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/PutVaultItemsByIdRequest"}}}}}
 func (r *VaultRouter) UpdateTeacherPrivateItem(c *echo.Context) error {
 	userID, _ := c.Get("user_id").(string)
 	roleStr, _ := c.Get("user_role").(string)
@@ -397,6 +415,7 @@ func (r *VaultRouter) UpdateTeacherPrivateItem(c *echo.Context) error {
 	return c.JSON(http.StatusOK, item)
 }
 
+// @Operation delete /api/v1/teacher/vault/items/{id} {"tags":["Content Vault"],"summary":"Eliminar teacher/vault/items/{id}","description":"Acceso: sesión Bearer requerida. Docente o administrador. Implementación: `internal/interface/api/rest/routes/vault/vault_router.go:DeleteTeacherPrivateItem`.","operationId":"delete_api_v1_teacher_vault_items_id","security":[{"BearerAuth":[]}],"responses":{"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"properties":{"deleted":{"type":"boolean"},"id":{"type":"string"}},"type":"object"}}}},"400":{"description":"Solicitud inválida.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"401":{"description":"No se pudo autenticar la solicitud."},"403":{"description":"Acceso denegado."},"429":{"description":"Límite de solicitudes alcanzado."}},"parameters":[{"name":"id","in":"path","required":true,"schema":{"type":"string"}}]}
 func (r *VaultRouter) DeleteTeacherPrivateItem(c *echo.Context) error {
 	userID, _ := c.Get("user_id").(string)
 	roleStr, _ := c.Get("user_role").(string)

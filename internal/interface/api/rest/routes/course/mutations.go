@@ -36,6 +36,17 @@ type UpdateCourseRequest struct {
 }
 
 // CreateCourse handles POST /api/v1/courses.
+// @Schema CourseForPostCoursesResponse {"nullable":true,"properties":{"access_tier":{"type":"string"},"author":{"$ref":"#/components/schemas/CurrentAccountUser"},"category":{"$ref":"#/components/schemas/ContentCategoryForPostVaultCategoriesResponse"},"category_id":{"nullable":true,"type":"string"},"cover_image_url":{"nullable":true,"type":"string"},"created_at":{"format":"date-time","type":"string"},"created_by":{"nullable":true,"type":"string"},"currency":{"type":"string"},"description":{"nullable":true,"type":"string"},"has_pending_draft":{"type":"boolean"},"id":{"type":"string"},"lessons":{"items":{"$ref":"#/components/schemas/LessonForPostAdminCoursesByIdSuspendReviewResponseLessons"},"nullable":true,"type":"array"},"level":{"type":"string"},"origin_course_id":{"nullable":true,"type":"string"},"owner_type":{"type":"string"},"price_cents":{"type":"integer"},"slug":{"type":"string"},"sort_order":{"type":"integer"},"source_lang":{"type":"string"},"status":{"type":"string"},"target_lang":{"type":"string"},"title":{"type":"string"},"updated_at":{"format":"date-time","type":"string"}},"title":"CourseForPostCoursesResponse","type":"object"}
+// @Schema PostCoursesRequest {"type":"object","properties":{"title":{"type":"string"},"description":{"type":"string","nullable":true},"level":{"type":"string"},"category_id":{"type":"string","nullable":true},"access_tier":{"type":"string"},"price_cents":{"type":"integer","nullable":true},"source_lang":{"type":"string"},"target_lang":{"type":"string"},"cover_image_url":{"type":"string","nullable":true}}}
+// @Schema LessonForPostAdminCoursesByIdSuspendReviewResponseLessons {"properties":{"access_tier":{"type":"string"},"category":{"nullable":true,"properties":{"created_at":{},"description":{},"id":{},"is_active":{},"name":{},"slug":{}},"title":"ContentCategory","type":"object"},"category_id":{"nullable":true,"type":"string"},"course":{"$ref":"#/components/schemas/CourseForPostClassroomsJoinResponseClassroomCourse"},"course_id":{"type":"string"},"created_at":{"format":"date-time","type":"string"},"description":{"nullable":true,"type":"string"},"estimated_minutes":{"nullable":true,"type":"integer"},"id":{"type":"string"},"items":{"items":{},"nullable":true,"type":"array"},"origin_lesson_id":{"nullable":true,"type":"string"},"slug":{"type":"string"},"sort_order":{"type":"integer"},"status":{"type":"string"},"title":{"type":"string"},"updated_at":{"format":"date-time","type":"string"}},"title":"LessonForPostAdminCoursesByIdSuspendReviewResponseLessons","type":"object"}
+// @Tags Cursos y revisión
+// @Summary Crear courses
+// @Description Acceso: sesión Bearer requerida. Docente, administrador o moderador. Implementación: `internal/interface/api/rest/routes/course/mutations.go:CreateCourse`.
+// @ID post_api_v1_courses
+// @Security BearerAuth
+// @Request {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/PostCoursesRequest"}}}}
+// @Responses {"201":{"description":"Recurso creado.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/CourseForPostCoursesResponse"}}}},"400":{"description":"Solicitud inválida.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"401":{"description":"No se pudo autenticar la solicitud.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"403":{"description":"Acceso denegado."},"429":{"description":"Límite de solicitudes alcanzado."}}
+// @Router /api/v1/courses [post]
 func (r *CourseRouter) CreateCourse(c *echo.Context) error {
 	userID, role := requesterFromContext(c)
 	if userID == "" {
@@ -77,6 +88,16 @@ func (r *CourseRouter) CreateCourse(c *echo.Context) error {
 }
 
 // UpdateCourse handles PUT /api/v1/courses/:id.
+// @Schema PutCoursesByIdRequest {"type":"object","properties":{"title":{"type":"string","nullable":true},"description":{"type":"string","nullable":true},"level":{"type":"string","nullable":true},"category_id":{"type":"object"},"access_tier":{"type":"string","nullable":true},"price_cents":{"type":"integer","nullable":true},"status":{"type":"string","nullable":true},"sort_order":{"type":"integer","nullable":true},"cover_image_url":{"type":"string","nullable":true},"change_summary":{"type":"string","nullable":true}}}
+// @Tags Cursos y revisión
+// @Summary Actualizar courses/{id}
+// @Description Acceso: sesión Bearer requerida. Docente, administrador o moderador. Implementación: `internal/interface/api/rest/routes/course/mutations.go:UpdateCourse`.
+// @ID put_api_v1_courses_id
+// @Security BearerAuth
+// @Params [{"name":"id","in":"path","required":true,"schema":{"type":"string"}}]
+// @Request {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/PutCoursesByIdRequest"}}}}
+// @Responses {"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/CourseForPostCoursesResponse"}}}},"400":{"description":"Solicitud inválida.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"401":{"description":"No se pudo autenticar la solicitud."},"403":{"description":"Acceso denegado."},"429":{"description":"Límite de solicitudes alcanzado."}}
+// @Router /api/v1/courses/{id} [put]
 func (r *CourseRouter) UpdateCourse(c *echo.Context) error {
 	courseID := c.Param("id")
 	if courseID == "" {
@@ -125,6 +146,14 @@ func (r *CourseRouter) UpdateCourse(c *echo.Context) error {
 }
 
 // DeleteCourse handles DELETE /api/v1/courses/:id.
+// @Tags Cursos y revisión
+// @Summary Eliminar courses/{id}
+// @Description Acceso: sesión Bearer requerida. Docente, administrador o moderador. Implementación: `internal/interface/api/rest/routes/course/mutations.go:DeleteCourse`.
+// @ID delete_api_v1_courses_id
+// @Security BearerAuth
+// @Params [{"name":"id","in":"path","required":true,"schema":{"type":"string"}}]
+// @Responses {"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"properties":{"course_id":{"type":"string"},"status":{"type":"string"}},"type":"object"}}}},"400":{"description":"Solicitud inválida.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"401":{"description":"No se pudo autenticar la solicitud."},"403":{"description":"Acceso denegado."},"429":{"description":"Límite de solicitudes alcanzado."}}
+// @Router /api/v1/courses/{id} [delete]
 func (r *CourseRouter) DeleteCourse(c *echo.Context) error {
 	courseID := c.Param("id")
 	if courseID == "" {

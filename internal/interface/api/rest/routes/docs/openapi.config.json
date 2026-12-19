@@ -1,0 +1,19 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "WordtapAPI",
+    "version": "1.0.0",
+    "description": "Contratos HTTP de Wordtap. Consulte la descripción de cada operación para conocer sus requisitos de acceso."
+  },
+  "servers": [{ "url": "/", "description": "Servidor actual" }],
+  "components": {
+    "securitySchemes": {
+      "BearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "Token de acceso emitido al iniciar o renovar la sesión."
+      }
+    }
+  }
+}

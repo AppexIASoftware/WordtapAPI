@@ -46,6 +46,15 @@ func (r *Router) RegisterRoutes(v1 *echo.Group, auth, adminOnly echo.MiddlewareF
 	adminGroup.POST("/documents", r.publishDocument)
 }
 
+// @Schema CurrentDocument {"properties":{"body_markdown":{"type":"string"},"published_at":{"format":"date-time","type":"string"},"slug":{"type":"string"},"title":{"type":"string"},"version":{"type":"integer"}},"title":"CurrentDocument","type":"object"}
+// @Tags Documentos legales
+// @Summary Consultar los documentos legales vigentes
+// @Description Acceso: sin sesión Bearer. Implementación: `internal/interface/api/rest/routes/legal/router.go:getCurrent`.
+// @ID get_api_v1_legal_current
+// @Security Public
+// @Params [{"name":"body","in":"query","schema":{"type":"string"}}]
+// @Responses {"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"properties":{"data":{"items":{"$ref":"#/components/schemas/CurrentDocument"},"nullable":true,"type":"array"},"success":{"type":"boolean"}},"type":"object"}}}},"400":{"description":"Solicitud inválida.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"409":{"description":"Conflicto con el estado actual.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"429":{"description":"Límite de solicitudes alcanzado."},"503":{"description":"Servicio no disponible.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}}}
+// @Router /api/v1/legal/current [get]
 func (r *Router) getCurrent(c *echo.Context) error {
 	docs, err := r.current.Handle(c.Request().Context(), queries.GetCurrentLegalQuery{
 		IncludeBody: c.QueryParam("body") == "true",
@@ -59,6 +68,14 @@ func (r *Router) getCurrent(c *echo.Context) error {
 	return c.JSON(http.StatusOK, map[string]any{"success": true, "data": docs})
 }
 
+// @Tags Documentos legales
+// @Summary Aceptar una versión legal
+// @Description Acceso: sesión Bearer requerida. Implementación: `internal/interface/api/rest/routes/legal/router.go:acceptDocument`.
+// @ID post_api_v1_legal_acceptances
+// @Security BearerAuth
+// @Request {"required":true,"content":{"application/json":{"schema":{"type":"object","properties":{"slug":{"type":"string"},"version":{"type":"integer"},"source":{"type":"string"}}}}}}
+// @Responses {"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"properties":{"data":{"properties":{"accepted":{"type":"boolean"}},"type":"object"},"success":{"type":"boolean"}},"type":"object"}}}},"400":{"description":"Solicitud inválida.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"401":{"description":"No se pudo autenticar la solicitud."},"409":{"description":"Conflicto con el estado actual.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"429":{"description":"Límite de solicitudes alcanzado."},"503":{"description":"Servicio no disponible.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}}}
+// @Router /api/v1/legal/acceptances [post]
 func (r *Router) acceptDocument(c *echo.Context) error {
 	userID, err := requireLegalUserID(c)
 	if err != nil {
@@ -75,6 +92,14 @@ func (r *Router) acceptDocument(c *echo.Context) error {
 	return c.JSON(http.StatusOK, map[string]any{"success": true, "data": map[string]any{"accepted": true}})
 }
 
+// @Schema LegalAcceptancesResponse {"anyOf":[{"properties":{"data":{"items":{},"nullable":true,"type":"array"},"success":{"type":"boolean"}},"type":"object"},{"properties":{"data":{"items":{"properties":{"accepted_at":{"format":"date-time","type":"string"},"slug":{"type":"string"},"source":{"type":"string"},"user_id":{"type":"string"},"version":{"type":"integer"}},"title":"LegalAcceptance","type":"object"},"nullable":true,"type":"array"},"success":{"type":"boolean"}},"type":"object"}]}
+// @Tags Documentos legales
+// @Summary Consultar las aceptaciones de la cuenta
+// @Description Acceso: sesión Bearer requerida. Implementación: `internal/interface/api/rest/routes/legal/router.go:listMine`.
+// @ID get_api_v1_legal_acceptances
+// @Security BearerAuth
+// @Responses {"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/LegalAcceptancesResponse"}}}},"400":{"description":"Solicitud inválida.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"401":{"description":"No se pudo autenticar la solicitud."},"409":{"description":"Conflicto con el estado actual.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"429":{"description":"Límite de solicitudes alcanzado."},"503":{"description":"Servicio no disponible.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}}}
+// @Router /api/v1/legal/acceptances [get]
 func (r *Router) listMine(c *echo.Context) error {
 	userID, err := requireLegalUserID(c)
 	if err != nil {
@@ -90,6 +115,15 @@ func (r *Router) listMine(c *echo.Context) error {
 	return c.JSON(http.StatusOK, map[string]any{"success": true, "data": rows})
 }
 
+// @Schema PostAdminLegalDocumentsResponse {"properties":{"published_at":{"format":"date-time","type":"string"},"slug":{"type":"string"},"title":{"type":"string"},"version":{"type":"integer"}},"type":"object"}
+// @Tags Documentos legales
+// @Summary Publicar una versión legal
+// @Description Acceso: sesión Bearer requerida. Administrador. Implementación: `internal/interface/api/rest/routes/legal/router.go:publishDocument`.
+// @ID post_api_v1_admin_legal_documents
+// @Security BearerAuth
+// @Request {"required":true,"content":{"application/json":{"schema":{"type":"object","properties":{"slug":{"type":"string"},"title":{"type":"string"},"body_markdown":{"type":"string"}}}}}}
+// @Responses {"201":{"description":"Recurso creado.","content":{"application/json":{"schema":{"properties":{"data":{"$ref":"#/components/schemas/PostAdminLegalDocumentsResponse"},"success":{"type":"boolean"}},"type":"object"}}}},"400":{"description":"Solicitud inválida.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"401":{"description":"No se pudo autenticar la solicitud."},"403":{"description":"Acceso denegado."},"409":{"description":"Conflicto con el estado actual.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"429":{"description":"Límite de solicitudes alcanzado."},"503":{"description":"Servicio no disponible.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}}}
+// @Router /api/v1/admin/legal/documents [post]
 func (r *Router) publishDocument(c *echo.Context) error {
 	var payload commands.PublishLegalDocumentCommand
 	if err := decodeLegalJSON(c.Request().Body, &payload); err != nil {

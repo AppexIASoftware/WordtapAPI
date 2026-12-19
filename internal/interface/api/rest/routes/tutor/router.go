@@ -77,6 +77,16 @@ func (r *Router) RegisterRoutes(v1 *echo.Group, auth, studentOnly echo.Middlewar
 	}
 }
 
+// @Schema Reply {"properties":{"correction":{"type":"string"},"message":{"type":"string"},"response_lang":{"type":"string"},"session_memory":{"type":"string"}},"title":"Reply","type":"object"}
+// @Schema PostTutorTurnsRequest {"type":"object","properties":{"topic":{"type":"string"},"message":{"type":"string"},"summary":{"type":"string"},"history":{"type":"array","items":{"type":"object","properties":{"role":{"type":"string"},"text":{"type":"string"}}}}}}
+// @Tags Tutor IA
+// @Summary Enviar un mensaje al Tutor IA
+// @Description Acceso: sesión Bearer requerida. Estudiante. Implementación: `internal/interface/api/rest/routes/tutor/router.go:sendTurn`.
+// @ID post_api_v1_tutor_turns
+// @Security BearerAuth
+// @Request {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/PostTutorTurnsRequest"}}}}
+// @Responses {"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"properties":{"data":{"$ref":"#/components/schemas/Reply"},"success":{"type":"boolean"}},"type":"object"}}}},"400":{"description":"Solicitud inválida.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"401":{"description":"No se pudo autenticar la solicitud."},"403":{"description":"Acceso denegado."},"429":{"description":"Límite de solicitudes alcanzado."},"503":{"description":"Servicio no disponible.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}}}
+// @Router /api/v1/tutor/turns [post]
 func (r *Router) sendTurn(c *echo.Context) error {
 	userID, err := requireUserID(c)
 	if err != nil {
@@ -91,6 +101,14 @@ func (r *Router) sendTurn(c *echo.Context) error {
 	return writeTutorOutcome(c, reply, err)
 }
 
+// @Tags Tutor IA
+// @Summary Generar el saludo inicial del Tutor IA
+// @Description Acceso: sesión Bearer requerida. Estudiante. Implementación: `internal/interface/api/rest/routes/tutor/router.go:sendWelcome`.
+// @ID post_api_v1_tutor_welcome
+// @Security BearerAuth
+// @Request {"required":true,"content":{"application/json":{"schema":{"type":"object","properties":{"topic":{"type":"string"}}}}}}
+// @Responses {"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"properties":{"data":{"$ref":"#/components/schemas/Reply"},"success":{"type":"boolean"}},"type":"object"}}}},"400":{"description":"Solicitud inválida.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"401":{"description":"No se pudo autenticar la solicitud."},"403":{"description":"Acceso denegado."},"429":{"description":"Límite de solicitudes alcanzado."},"503":{"description":"Servicio no disponible.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}}}
+// @Router /api/v1/tutor/welcome [post]
 func (r *Router) sendWelcome(c *echo.Context) error {
 	userID, err := requireUserID(c)
 	if err != nil {
@@ -114,6 +132,14 @@ func (r *Router) sendWelcome(c *echo.Context) error {
 	return writeTutorOutcome(c, reply, err)
 }
 
+// @Schema TutorQuotaStatus {"nullable":true,"properties":{"cloud_voice_enabled":{"type":"boolean"},"custom_voices_enabled":{"type":"boolean"},"enabled":{"type":"boolean"},"max_history_turns":{"type":"integer"},"max_input_chars":{"type":"integer"},"reset_at":{"type":"string"},"tier":{"type":"string"},"turns_remaining":{"type":"integer"},"voice_live_enabled":{"type":"boolean"}},"title":"TutorQuotaStatus","type":"object"}
+// @Tags Tutor IA
+// @Summary Consultar la cuota diaria del Tutor IA
+// @Description Acceso: sesión Bearer requerida. Estudiante. Implementación: `internal/interface/api/rest/routes/tutor/router.go:getQuota`.
+// @ID get_api_v1_tutor_quota
+// @Security BearerAuth
+// @Responses {"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"properties":{"data":{"$ref":"#/components/schemas/TutorQuotaStatus"},"success":{"type":"boolean"}},"type":"object"}}}},"401":{"description":"No se pudo autenticar la solicitud."},"403":{"description":"Acceso denegado."},"429":{"description":"Límite de solicitudes alcanzado."},"503":{"description":"Servicio no disponible.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}}}
+// @Router /api/v1/tutor/quota [get]
 func (r *Router) getQuota(c *echo.Context) error {
 	userID, err := requireUserID(c)
 	if err != nil {
@@ -129,6 +155,13 @@ func (r *Router) getQuota(c *echo.Context) error {
 	})
 }
 
+// @Tags Tutor IA
+// @Summary Consultar las voces del Tutor IA
+// @Description Acceso: sesión Bearer requerida. Estudiante. Implementación: `internal/interface/api/rest/routes/tutor/router.go:listVoices`.
+// @ID get_api_v1_tutor_voices
+// @Security BearerAuth
+// @Responses {"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"properties":{"data":{"properties":{"custom_voices_enabled":{"type":"boolean"},"speech_enabled":{"type":"boolean"},"voices":{"items":{"properties":{"id":{},"label":{},"locale":{}},"title":"VoiceOption","type":"object"},"nullable":true,"type":"array"}},"type":"object"},"success":{"type":"boolean"}},"type":"object"}}}},"401":{"description":"No se pudo autenticar la solicitud."},"403":{"description":"Acceso denegado."},"429":{"description":"Límite de solicitudes alcanzado."}}
+// @Router /api/v1/tutor/voices [get]
 func (r *Router) listVoices(c *echo.Context) error {
 	voices := []commands.VoiceOption{}
 	if r.speech != nil {
@@ -157,6 +190,15 @@ func (r *Router) listVoices(c *echo.Context) error {
 	})
 }
 
+// @Schema PostTutorImprovementsResponse {"properties":{"data":{"nullable":true,"properties":{"already_saved":{"type":"boolean"},"content_bank_item_id":{"type":"string"},"vocabulary_id":{"type":"string"}},"title":"ImprovementResult","type":"object"},"success":{"type":"boolean"}},"type":"object"}
+// @Tags Tutor IA
+// @Summary Guardar una corrección del Tutor IA
+// @Description Acceso: sesión Bearer requerida. Estudiante. Implementación: `internal/interface/api/rest/routes/tutor/router.go:saveImprovement`.
+// @ID post_api_v1_tutor_improvements
+// @Security BearerAuth
+// @Request {"required":true,"content":{"application/json":{"schema":{"type":"object","properties":{"target_text":{"type":"string"},"correction":{"type":"string"},"topic":{"type":"string"}}}}}}
+// @Responses {"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/PostTutorImprovementsResponse"}}}},"400":{"description":"Solicitud inválida.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"401":{"description":"No se pudo autenticar la solicitud."},"403":{"description":"Acceso denegado."},"429":{"description":"Límite de solicitudes alcanzado."},"503":{"description":"Servicio no disponible.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}}}
+// @Router /api/v1/tutor/improvements [post]
 func (r *Router) saveImprovement(c *echo.Context) error {
 	userID, err := requireUserID(c)
 	if err != nil {
@@ -174,6 +216,14 @@ func (r *Router) saveImprovement(c *echo.Context) error {
 	return c.JSON(http.StatusOK, map[string]any{"success": true, "data": result})
 }
 
+// @Tags Tutor IA
+// @Summary Sintetizar audio del Tutor IA
+// @Description Acceso: sesión Bearer requerida. Estudiante. Implementación: `internal/interface/api/rest/routes/tutor/router.go:synthesizeSpeech`.
+// @ID post_api_v1_tutor_speech
+// @Security BearerAuth
+// @Request {"required":true,"content":{"application/json":{"schema":{"type":"object","properties":{"text":{"type":"string"},"lang":{"type":"string"},"voice_id":{"type":"string"}}}}}}
+// @Responses {"200":{"description":"Operación exitosa.","content":{"audio/mpeg":{"schema":{"type":"string","format":"binary"}}}},"400":{"description":"Solicitud inválida.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"401":{"description":"No se pudo autenticar la solicitud."},"403":{"description":"Acceso denegado."},"429":{"description":"Límite de solicitudes alcanzado."},"503":{"description":"Servicio no disponible.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}}}
+// @Router /api/v1/tutor/speech [post]
 func (r *Router) synthesizeSpeech(c *echo.Context) error {
 	userID, err := requireUserID(c)
 	if err != nil {

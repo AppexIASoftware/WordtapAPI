@@ -63,6 +63,16 @@ type JoinClassroomRequest struct {
 	Code string `json:"code"`
 }
 
+// @Schema ClassroomEnrollment {"nullable":true,"properties":{"accuracy_pct":{"type":"integer"},"classroom":{"$ref":"#/components/schemas/ClassroomForPostClassroomsJoinResponseClassroom"},"classroom_id":{"type":"string"},"enrolled_at":{"format":"date-time","type":"string"},"id":{"type":"string"},"last_active_at":{"format":"date-time","nullable":true,"type":"string"},"streak_days":{"type":"integer"},"student":{"$ref":"#/components/schemas/AdminCourseAuthor"},"student_id":{"type":"string"},"words_mastered":{"type":"integer"}},"title":"ClassroomEnrollment","type":"object"}
+// @Schema ClassroomForPostClassroomsJoinResponseClassroom {"nullable":true,"properties":{"active_games":{"nullable":true,"type":"string"},"assigned_courses":{"nullable":true,"type":"string"},"assigned_lessons":{"nullable":true,"type":"string"},"auto_reinforce_cooldown_hours":{"type":"integer"},"auto_reinforce_enabled":{"type":"boolean"},"auto_reinforce_game_key":{"type":"string"},"auto_reinforce_last_run_at":{"format":"date-time","nullable":true,"type":"string"},"auto_reinforce_min_fail":{"type":"integer"},"code":{"type":"string"},"course":{"$ref":"#/components/schemas/CourseForPostClassroomsJoinResponseClassroomCourse"},"course_id":{"nullable":true,"type":"string"},"created_at":{"format":"date-time","type":"string"},"description":{"nullable":true,"type":"string"},"enrollments":{"items":{},"nullable":true,"type":"array"},"id":{"type":"string"},"is_active":{"type":"boolean"},"level":{"type":"string"},"name":{"type":"string"},"stumbles":{"items":{},"nullable":true,"type":"array"},"teacher":{"$ref":"#/components/schemas/TeacherVaultAuthor"},"teacher_id":{"type":"string"},"updated_at":{"format":"date-time","type":"string"},"weekly_goal_words":{"type":"integer"}},"title":"ClassroomForPostClassroomsJoinResponseClassroom","type":"object"}
+// @Tags Aulas
+// @Summary Unirse classrooms/join
+// @Description Acceso: sesión Bearer requerida. Implementación: `internal/interface/api/rest/routes/classroom/student_classroom_router.go:JoinClassroom`.
+// @ID post_api_v1_classrooms_join
+// @Security BearerAuth
+// @RequestDTO JoinClassroomRequest required
+// @Responses {"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"properties":{"data":{"$ref":"#/components/schemas/ClassroomEnrollment"},"message":{"type":"string"},"success":{"type":"boolean"}},"type":"object"}}}},"400":{"description":"Solicitud inválida.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"401":{"description":"No se pudo autenticar la solicitud."},"429":{"description":"Límite de solicitudes alcanzado."}}
+// @Router /api/v1/classrooms/join [post]
 func (r *StudentClassroomRouter) JoinClassroom(c *echo.Context) error {
 	userID, errResp := requireStudentSession(c)
 	if errResp != nil {
@@ -89,6 +99,13 @@ func (r *StudentClassroomRouter) JoinClassroom(c *echo.Context) error {
 	})
 }
 
+// @Tags Aulas
+// @Summary Listar student/classrooms
+// @Description Acceso: sesión Bearer requerida. Implementación: `internal/interface/api/rest/routes/classroom/student_classroom_router.go:ListStudentClassrooms`.
+// @ID get_api_v1_student_classrooms
+// @Security BearerAuth
+// @Responses {"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"properties":{"data":{"items":{"additionalProperties":{},"nullable":true,"type":"object"},"nullable":true,"type":"array"},"success":{"type":"boolean"}},"type":"object"}}}},"401":{"description":"No se pudo autenticar la solicitud."},"429":{"description":"Límite de solicitudes alcanzado."},"500":{"description":"Error interno.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}}}
+// @Router /api/v1/student/classrooms [get]
 func (r *StudentClassroomRouter) ListStudentClassrooms(c *echo.Context) error {
 	userID, errResp := requireStudentSession(c)
 	if errResp != nil {

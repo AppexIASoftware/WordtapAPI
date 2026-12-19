@@ -26,6 +26,15 @@ func (r *DispatchRouter) RegisterRoutes(v1 *echo.Group, authRequired, dispatchAc
 	group.POST("/:id/dispatch", r.Dispatch)
 }
 
+// @Tags Content Vault
+// @Summary Enviar vault/items/{id}/dispatch
+// @Description Acceso: sesión Bearer requerida. Implementación: `internal/interface/api/rest/routes/vault/dispatch_router.go:Dispatch`.
+// @ID post_api_v1_vault_items_id_dispatch
+// @Security BearerAuth
+// @Params [{"name":"id","in":"path","required":true,"schema":{"type":"string"}}]
+// @Request {"required":true,"content":{"application/json":{"schema":{"type":"object","properties":{"target_audience":{"type":"string"},"target_classroom_id":{"type":"string","nullable":true},"target_cefr_level":{"type":"string","nullable":true}}}}}}
+// @Responses {"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"nullable":true,"properties":{"devices_count":{"type":"integer"},"recipients_count":{"type":"integer"},"translation":{"type":"string"},"word":{"type":"string"}},"title":"DispatchVaultWordResult","type":"object"}}}},"400":{"description":"Solicitud inválida.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"401":{"description":"No se pudo autenticar la solicitud.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"403":{"description":"Acceso denegado.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"404":{"description":"Recurso no encontrado.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"429":{"description":"Límite de solicitudes alcanzado."}}
+// @Router /api/v1/vault/items/{id}/dispatch [post]
 func (r *DispatchRouter) Dispatch(c *echo.Context) error {
 	userID, ok := c.Get("user_id").(string)
 	if !ok || userID == "" {

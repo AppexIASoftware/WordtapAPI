@@ -27,6 +27,14 @@ func (r *UnlockRouter) RegisterRoutes(v1 *echo.Group, authRequired echo.Middlewa
 }
 
 // GetUnlockState maneja GET /api/v1/catalog/unlock-state
+// @Schema CatalogUnlockStateDTO {"nullable":true,"properties":{"courses":{"additionalProperties":{"properties":{"reason":{},"requires":{}},"title":"LockStateDTO","type":"object"},"nullable":true,"type":"object"},"current_level":{"type":"string"},"games":{"additionalProperties":{"properties":{"reason":{},"requires":{}},"title":"LockStateDTO","type":"object"},"nullable":true,"type":"object"},"lessons":{"additionalProperties":{"properties":{"reason":{},"requires":{}},"title":"LockStateDTO","type":"object"},"nullable":true,"type":"object"}},"title":"CatalogUnlockStateDTO","type":"object"}
+// @Tags Catálogo
+// @Summary Consultar catalog/unlock-state
+// @Description Acceso: sesión Bearer requerida. Implementación: `internal/interface/api/rest/routes/catalog/unlock_router.go:GetUnlockState`.
+// @ID get_api_v1_catalog_unlock_state
+// @Security BearerAuth
+// @Responses {"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"properties":{"data":{"$ref":"#/components/schemas/CatalogUnlockStateDTO"},"success":{"type":"boolean"}},"type":"object"}}}},"401":{"description":"No se pudo autenticar la solicitud.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"429":{"description":"Límite de solicitudes alcanzado."},"500":{"description":"Error interno.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}}}
+// @Router /api/v1/catalog/unlock-state [get]
 func (r *UnlockRouter) GetUnlockState(c *echo.Context) error {
 	userID, _ := c.Get("user_id").(string)
 	if userID == "" {

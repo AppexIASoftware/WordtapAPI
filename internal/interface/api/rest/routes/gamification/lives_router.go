@@ -32,6 +32,14 @@ func (r *LivesRouter) RegisterRoutes(v1 *echo.Group, authRequired echo.Middlewar
 }
 
 // GetLives maneja GET /api/v1/gamification/lives
+// @Schema GamificationLivesResponse {"properties":{"can_play":{"type":"boolean"},"deducts_lives":{"type":"boolean"},"lives_remaining":{"type":"integer"},"max_lives":{"type":"integer"},"next_reset_at":{"type":"string"},"total_points":{"type":"integer"},"total_stars":{"type":"integer"}},"type":"object"}
+// @Tags Minijuegos y progreso
+// @Summary Consultar el saldo de vidas
+// @Description Acceso: sesión Bearer requerida. Implementación: `internal/interface/api/rest/routes/gamification/lives_router.go:GetLives`.
+// @ID get_api_v1_gamification_lives
+// @Security BearerAuth
+// @Responses {"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"properties":{"data":{"$ref":"#/components/schemas/GamificationLivesResponse"},"success":{"type":"boolean"}},"type":"object"}}}},"400":{"description":"Solicitud inválida.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"401":{"description":"No se pudo autenticar la solicitud.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"429":{"description":"Límite de solicitudes alcanzado."},"500":{"description":"Error interno.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}}}
+// @Router /api/v1/gamification/lives [get]
 func (r *LivesRouter) GetLives(c *echo.Context) error {
 	userID, _ := c.Get("user_id").(string)
 	if userID == "" {
@@ -96,6 +104,14 @@ type deductLifeRequest struct {
 }
 
 // DeductLife maneja POST /api/v1/gamification/lives/deduct
+// @Tags Minijuegos y progreso
+// @Summary Descontar una vida
+// @Description Acceso: sesión Bearer requerida. Implementación: `internal/interface/api/rest/routes/gamification/lives_router.go:DeductLife`.
+// @ID post_api_v1_gamification_lives_deduct
+// @Security BearerAuth
+// @RequestDTO deductLifeRequest optional
+// @Responses {"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"properties":{"data":{"additionalProperties":{},"nullable":true,"type":"object"},"success":{"type":"boolean"}},"type":"object"}}}},"400":{"description":"Solicitud inválida.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"401":{"description":"No se pudo autenticar la solicitud.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"429":{"description":"Límite de solicitudes alcanzado."},"500":{"description":"Error interno.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}}}
+// @Router /api/v1/gamification/lives/deduct [post]
 func (r *LivesRouter) DeductLife(c *echo.Context) error {
 	userID, _ := c.Get("user_id").(string)
 	if userID == "" {

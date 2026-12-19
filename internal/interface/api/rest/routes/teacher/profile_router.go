@@ -36,6 +36,15 @@ func (r *ProfileRouter) RegisterRoutes(v1 *echo.Group, authRequired, instructorO
 }
 
 // UpdateProfile maneja PUT /api/v1/teacher/profile.
+// @Schema UpdatedAccountProfile {"nullable":true,"properties":{"access_tier":{"type":"string"},"avatar_url":{"nullable":true,"type":"string"},"bio":{"nullable":true,"type":"string"},"email":{"type":"string"},"id":{"type":"string"},"learning_level":{"type":"string"},"name":{"type":"string"},"preferred_language":{"type":"string"},"role":{"type":"string"},"specialty":{"nullable":true,"type":"string"},"timezone":{"type":"string"}},"title":"UpdatedAccountProfile","type":"object"}
+// @Tags Docencia
+// @Summary Actualizar teacher/profile
+// @Description Acceso: sesión Bearer requerida. Docente o administrador. Implementación: `internal/interface/api/rest/routes/teacher/profile_router.go:UpdateProfile`.
+// @ID put_api_v1_teacher_profile
+// @Security BearerAuth
+// @RequestDTO UpdateTeacherProfileRequest required
+// @Responses {"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"properties":{"user":{"$ref":"#/components/schemas/UpdatedAccountProfile"}},"type":"object"}}}},"400":{"description":"Solicitud inválida.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"401":{"description":"No se pudo autenticar la solicitud.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"403":{"description":"Acceso denegado."},"404":{"description":"Recurso no encontrado.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"429":{"description":"Límite de solicitudes alcanzado."},"500":{"description":"Error interno.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}}}
+// @Router /api/v1/teacher/profile [put]
 func (r *ProfileRouter) UpdateProfile(c *echo.Context) error {
 	userIDVal := c.Get("user_id")
 	userID, ok := userIDVal.(string)

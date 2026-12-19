@@ -29,6 +29,15 @@ type RefreshTokenRequest struct {
 
 // Refresh maneja POST /api/v1/auth/refresh. Rota el refresh token de forma
 // atómica: revoca el presentado y persiste el nuevo en una sola transacción.
+// @Schema AuthenticatedUserProfile {"properties":{"access_tier":{"type":"string"},"avatar_url":{"nullable":true,"type":"string"},"bio":{"nullable":true,"type":"string"},"email":{"type":"string"},"id":{"type":"string"},"learning_level":{"type":"string"},"name":{"type":"string"},"preferred_language":{"type":"string"},"role":{"type":"string"},"specialty":{"nullable":true,"type":"string"},"timezone":{"type":"string"}},"title":"AuthenticatedUserProfile","type":"object"}
+// @Tags Sesión y cuenta
+// @Summary Renovar la sesión
+// @Description Acceso: sin sesión Bearer. Implementación: `internal/interface/api/rest/routes/auth/auth_session.go:Refresh`.
+// @ID post_api_v1_auth_refresh
+// @Security Public
+// @RequestDTO RefreshTokenRequest required refresh_token
+// @Responses {"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"properties":{"access_token":{"type":"string"},"expires_in":{"type":"integer"},"refresh_token":{"type":"string"},"token_type":{"type":"string"},"user":{"$ref":"#/components/schemas/AuthenticatedUserProfile"}},"title":"AuthResultDTO","type":"object"}}}},"400":{"description":"Solicitud inválida.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"401":{"description":"No se pudo autenticar la solicitud.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"403":{"description":"Acceso denegado."},"429":{"description":"Límite de solicitudes alcanzado."},"500":{"description":"Error interno.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}}}
+// @Router /api/v1/auth/refresh [post]
 func (r *AuthRouter) Refresh(c *echo.Context) error {
 	var req RefreshTokenRequest
 	if err := c.Bind(&req); err != nil {
@@ -104,6 +113,14 @@ func (r *AuthRouter) Refresh(c *echo.Context) error {
 
 // Logout maneja POST /api/v1/auth/logout. Revoca el refresh token presentado.
 // Es idempotente: un token ya revocado o inexistente también devuelve 204.
+// @Tags Sesión y cuenta
+// @Summary Cerrar la sesión
+// @Description Acceso: sin sesión Bearer. Implementación: `internal/interface/api/rest/routes/auth/auth_session.go:Logout`.
+// @ID post_api_v1_auth_logout
+// @Security Public
+// @RequestDTO RefreshTokenRequest required refresh_token
+// @Responses {"204":{"description":"Operación exitosa sin cuerpo."},"400":{"description":"Solicitud inválida.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"429":{"description":"Límite de solicitudes alcanzado."},"500":{"description":"Error interno.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}}}
+// @Router /api/v1/auth/logout [post]
 func (r *AuthRouter) Logout(c *echo.Context) error {
 	var req RefreshTokenRequest
 	if err := c.Bind(&req); err != nil {
@@ -129,6 +146,13 @@ type UpdateProfileRequest struct {
 }
 
 // DeleteMe maneja DELETE /api/v1/users/me: elimina la cuenta propia del usuario autenticado.
+// @Tags Sesión y cuenta
+// @Summary Eliminar la cuenta autenticada
+// @Description Acceso: sesión Bearer requerida. Implementación: `internal/interface/api/rest/routes/auth/auth_session.go:DeleteMe`.
+// @ID delete_api_v1_users_me
+// @Security BearerAuth
+// @Responses {"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"properties":{"data":{"properties":{"deleted":{"type":"boolean"}},"type":"object"},"success":{"type":"boolean"}},"type":"object"}}}},"401":{"description":"No se pudo autenticar la solicitud.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"404":{"description":"Recurso no encontrado.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"429":{"description":"Límite de solicitudes alcanzado."},"503":{"description":"Servicio no disponible.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}}}
+// @Router /api/v1/users/me [delete]
 func (r *AuthRouter) DeleteMe(c *echo.Context) error {
 	userIDVal := c.Get("user_id")
 	userID, ok := userIDVal.(string)
@@ -150,6 +174,14 @@ func (r *AuthRouter) DeleteMe(c *echo.Context) error {
 }
 
 // UpdateMe maneja PATCH /api/v1/users/me para actualizar nombre, nivel y avatar del usuario autenticado.
+// @Tags Sesión y cuenta
+// @Summary Actualizar la cuenta autenticada
+// @Description Acceso: sesión Bearer requerida. Implementación: `internal/interface/api/rest/routes/auth/auth_session.go:UpdateMe`.
+// @ID patch_api_v1_users_me
+// @Security BearerAuth
+// @RequestDTO UpdateProfileRequest required
+// @Responses {"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"properties":{"user":{"$ref":"#/components/schemas/UpdatedAccountProfile"}},"type":"object"}}}},"400":{"description":"Solicitud inválida.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"401":{"description":"No se pudo autenticar la solicitud.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"404":{"description":"Recurso no encontrado.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"429":{"description":"Límite de solicitudes alcanzado."},"500":{"description":"Error interno.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}}}
+// @Router /api/v1/users/me [patch]
 func (r *AuthRouter) UpdateMe(c *echo.Context) error {
 	userIDVal := c.Get("user_id")
 	userID, ok := userIDVal.(string)

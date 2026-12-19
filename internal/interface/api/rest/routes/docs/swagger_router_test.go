@@ -60,5 +60,29 @@ func TestSwaggerRouter(t *testing.T) {
 		if !ok || len(paths) == 0 {
 			t.Fatalf("esperaba paths poblados en el spec de OpenAPI")
 		}
+
+		components, _ := parsed["components"].(map[string]any)
+		schemas, _ := components["schemas"].(map[string]any)
+		checkSchemaReferences(t, parsed, schemas)
 	})
+}
+
+func checkSchemaReferences(t *testing.T, node any, schemas map[string]any) {
+	t.Helper()
+	switch value := node.(type) {
+	case map[string]any:
+		if ref, ok := value["$ref"].(string); ok {
+			name, local := strings.CutPrefix(ref, "#/components/schemas/")
+			if local && schemas[name] == nil {
+				t.Errorf("OpenAPI references an undefined schema: %s", ref)
+			}
+		}
+		for _, child := range value {
+			checkSchemaReferences(t, child, schemas)
+		}
+	case []any:
+		for _, child := range value {
+			checkSchemaReferences(t, child, schemas)
+		}
+	}
 }

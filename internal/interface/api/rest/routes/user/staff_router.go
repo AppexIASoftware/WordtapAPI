@@ -67,6 +67,14 @@ type UpdateStaffStatusRequest struct {
 	IsActive bool `json:"is_active"`
 }
 
+// @Schema StaffUserDTOForGetAdminStaffResponse {"properties":{"access_tier":{"type":"string"},"avatar_url":{"nullable":true,"type":"string"},"created_at":{"format":"date-time","type":"string"},"email":{"type":"string"},"id":{"type":"string"},"is_active":{"type":"boolean"},"name":{"type":"string"},"role":{"type":"string"}},"title":"StaffUserDTOForGetAdminStaffResponse","type":"object"}
+// @Tags Usuarios y estudiantes
+// @Summary Listar admin/staff
+// @Description Acceso: sesión Bearer requerida. Administrador o moderador. Implementación: `internal/interface/api/rest/routes/user/staff_router.go:ListStaff`.
+// @ID get_api_v1_admin_staff
+// @Security BearerAuth
+// @Responses {"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"properties":{"staff":{"items":{"$ref":"#/components/schemas/StaffUserDTOForGetAdminStaffResponse"},"nullable":true,"type":"array"}},"type":"object"}}}},"401":{"description":"No se pudo autenticar la solicitud."},"403":{"description":"Acceso denegado."},"429":{"description":"Límite de solicitudes alcanzado."},"500":{"description":"Error interno.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}}}
+// @Router /api/v1/admin/staff [get]
 func (r *StaffRouter) ListStaff(c *echo.Context) error {
 	staff, err := r.listHandler.Handle(c.Request().Context())
 	if err != nil {
@@ -77,6 +85,15 @@ func (r *StaffRouter) ListStaff(c *echo.Context) error {
 	})
 }
 
+// @Schema PostAdminStaffResponse {"type":"object","properties":{"id":{"type":"string"},"email":{"type":"string"},"name":{"type":"string"},"avatar_url":{"type":"string","nullable":true},"role":{"type":"string"},"access_tier":{"type":"string"},"is_active":{"type":"boolean"},"created_at":{"type":"string","format":"date-time"}}}
+// @Tags Usuarios y estudiantes
+// @Summary Crear admin/staff
+// @Description Acceso: sesión Bearer requerida. Administrador. Implementación: `internal/interface/api/rest/routes/user/staff_router.go:ProvisionStaff`.
+// @ID post_api_v1_admin_staff
+// @Security BearerAuth
+// @Request {"required":true,"content":{"application/json":{"schema":{"type":"object","properties":{"email":{"type":"string"},"name":{"type":"string"},"role":{"type":"string"}}}}}}
+// @Responses {"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"type":"object","properties":{"user":{"$ref":"#/components/schemas/PostAdminStaffResponse"},"created":{"type":"boolean"}}}}}},"201":{"description":"Recurso creado.","content":{"application/json":{"schema":{"type":"object","properties":{"user":{"$ref":"#/components/schemas/PostAdminStaffResponse"},"created":{"type":"boolean"}}}}}},"400":{"description":"Solicitud inválida.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"401":{"description":"No se pudo autenticar la solicitud."},"403":{"description":"Acceso denegado."},"429":{"description":"Límite de solicitudes alcanzado."},"500":{"description":"Error interno.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}}}
+// @Router /api/v1/admin/staff [post]
 func (r *StaffRouter) ProvisionStaff(c *echo.Context) error {
 	requesterID, _ := c.Get("user_id").(string)
 	var req ProvisionStaffRequest
@@ -110,6 +127,16 @@ func (r *StaffRouter) ProvisionStaff(c *echo.Context) error {
 	return c.JSON(status, result)
 }
 
+// @Schema StaffUserDTOForPatchAdminStaffByIdStatusResponse {"nullable":true,"properties":{"access_tier":{"type":"string"},"avatar_url":{"nullable":true,"type":"string"},"created_at":{"format":"date-time","type":"string"},"email":{"type":"string"},"id":{"type":"string"},"is_active":{"type":"boolean"},"name":{"type":"string"},"role":{"type":"string"}},"title":"StaffUserDTOForPatchAdminStaffByIdStatusResponse","type":"object"}
+// @Tags Usuarios y estudiantes
+// @Summary Actualizar admin/staff/{id}/status
+// @Description Acceso: sesión Bearer requerida. Administrador. Implementación: `internal/interface/api/rest/routes/user/staff_router.go:UpdateStatus`.
+// @ID patch_api_v1_admin_staff_id_status
+// @Security BearerAuth
+// @Params [{"name":"id","in":"path","required":true,"schema":{"type":"string"}}]
+// @RequestDTO UpdateStaffStatusRequest required
+// @Responses {"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"properties":{"user":{"$ref":"#/components/schemas/StaffUserDTOForPatchAdminStaffByIdStatusResponse"}},"type":"object"}}}},"400":{"description":"Solicitud inválida.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"401":{"description":"No se pudo autenticar la solicitud."},"403":{"description":"Acceso denegado."},"404":{"description":"Recurso no encontrado.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"429":{"description":"Límite de solicitudes alcanzado."},"500":{"description":"Error interno.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}}}
+// @Router /api/v1/admin/staff/{id}/status [patch]
 func (r *StaffRouter) UpdateStatus(c *echo.Context) error {
 	requesterID, _ := c.Get("user_id").(string)
 	targetID := c.Param("id")
@@ -143,6 +170,14 @@ func (r *StaffRouter) UpdateStatus(c *echo.Context) error {
 	})
 }
 
+// @Tags Usuarios y estudiantes
+// @Summary Eliminar admin/staff/{id}
+// @Description Acceso: sesión Bearer requerida. Administrador. Implementación: `internal/interface/api/rest/routes/user/staff_router.go:DeleteStaff`.
+// @ID delete_api_v1_admin_staff_id
+// @Security BearerAuth
+// @Params [{"name":"id","in":"path","required":true,"schema":{"type":"string"}}]
+// @Responses {"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"properties":{"deleted":{"type":"boolean"}},"type":"object"}}}},"400":{"description":"Solicitud inválida.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"401":{"description":"No se pudo autenticar la solicitud."},"403":{"description":"Acceso denegado."},"404":{"description":"Recurso no encontrado.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"409":{"description":"Conflicto con el estado actual.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"429":{"description":"Límite de solicitudes alcanzado."},"500":{"description":"Error interno.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}}}
+// @Router /api/v1/admin/staff/{id} [delete]
 func (r *StaffRouter) DeleteStaff(c *echo.Context) error {
 	requesterID, _ := c.Get("user_id").(string)
 	targetID := c.Param("id")

@@ -66,6 +66,13 @@ func (r *SettingRouter) RegisterRoutes(
 }
 
 // GetMyRBACPermissions returns the evaluated RBAC permission map for the authenticated user's role.
+// @Tags Configuración
+// @Summary Consultar rbac/me
+// @Description Acceso: sesión Bearer requerida. Implementación: `internal/interface/api/rest/routes/setting/setting_router.go:GetMyRBACPermissions`.
+// @ID get_api_v1_rbac_me
+// @Security BearerAuth
+// @Responses {"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"properties":{"permissions":{"additionalProperties":{"type":"boolean"},"nullable":true,"type":"object"},"role":{"type":"string"}},"type":"object"}}}},"401":{"description":"No se pudo autenticar la solicitud."},"429":{"description":"Límite de solicitudes alcanzado."}}
+// @Router /api/v1/rbac/me [get]
 func (r *SettingRouter) GetMyRBACPermissions(c *echo.Context) error {
 	roleStr, _ := c.Get("user_role").(string)
 	role := entities.UserRole(strings.ToLower(strings.TrimSpace(roleStr)))
@@ -81,6 +88,13 @@ func (r *SettingRouter) GetMyRBACPermissions(c *echo.Context) error {
 	})
 }
 
+// @Tags Configuración
+// @Summary Consultar public-settings
+// @Description Acceso: sin sesión Bearer. Implementación: `internal/interface/api/rest/routes/setting/setting_router.go:GetPublicSettings`.
+// @ID get_api_v1_public_settings
+// @Security Public
+// @Responses {"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"nullable":true,"properties":{"company_name":{"type":"string"},"contact_email":{"type":"string"},"support_url":{"type":"string"}},"title":"PublicSettingsDTO","type":"object"}}}},"429":{"description":"Límite de solicitudes alcanzado."},"500":{"description":"Error interno.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}}}
+// @Router /api/v1/public-settings [get]
 func (r *SettingRouter) GetPublicSettings(c *echo.Context) error {
 	ctx := c.Request().Context()
 	settings, err := r.getPublicHandler.Handle(ctx)
@@ -90,6 +104,13 @@ func (r *SettingRouter) GetPublicSettings(c *echo.Context) error {
 	return c.JSON(http.StatusOK, settings)
 }
 
+// @Tags Configuración
+// @Summary Consultar admin/settings
+// @Description Acceso: sesión Bearer requerida. Administrador. Implementación: `internal/interface/api/rest/routes/setting/setting_router.go:GetAllSettings`.
+// @ID get_api_v1_admin_settings
+// @Security BearerAuth
+// @Responses {"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"items":{"properties":{"description":{"nullable":true,"type":"string"},"key":{"type":"string"},"updated_at":{"format":"date-time","type":"string"},"value":{"type":"string"}},"title":"PlatformSetting","type":"object"},"nullable":true,"type":"array"}}}},"401":{"description":"No se pudo autenticar la solicitud."},"403":{"description":"Acceso denegado."},"429":{"description":"Límite de solicitudes alcanzado."},"500":{"description":"Error interno.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}}}
+// @Router /api/v1/admin/settings [get]
 func (r *SettingRouter) GetAllSettings(c *echo.Context) error {
 	ctx := c.Request().Context()
 	settings, err := r.getAllHandler.Handle(ctx)
@@ -104,6 +125,14 @@ type UpdateSettingRequest struct {
 	Value string `json:"value"`
 }
 
+// @Tags Configuración
+// @Summary Actualizar admin/settings
+// @Description Acceso: sesión Bearer requerida. Administrador. Implementación: `internal/interface/api/rest/routes/setting/setting_router.go:UpdateSetting`.
+// @ID put_api_v1_admin_settings
+// @Security BearerAuth
+// @RequestDTO UpdateSettingRequest required
+// @Responses {"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"properties":{"key":{"type":"string"},"status":{"type":"string"},"value":{"type":"string"}},"type":"object"}}}},"400":{"description":"Solicitud inválida.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"401":{"description":"No se pudo autenticar la solicitud."},"403":{"description":"Acceso denegado."},"429":{"description":"Límite de solicitudes alcanzado."}}
+// @Router /api/v1/admin/settings [put]
 func (r *SettingRouter) UpdateSetting(c *echo.Context) error {
 	var req UpdateSettingRequest
 	if err := c.Bind(&req); err != nil {

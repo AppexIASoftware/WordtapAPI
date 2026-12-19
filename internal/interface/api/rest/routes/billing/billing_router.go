@@ -78,6 +78,15 @@ type checkoutRequest struct {
 	Provider string `json:"provider"`
 }
 
+// @Schema PostBillingCheckoutCourseByCourseIdResponse {"type":"object","properties":{"order_id":{"type":"string"},"product_id":{"type":"string"},"provider":{"type":"string"},"currency":{"type":"string"},"status":{"type":"string"},"approval_url":{"type":"string"},"amount_cents":{"type":"integer"},"display_amount_pen":{"type":"number"},"exchange_rate_pen":{"type":"number"},"paypal_order_id":{"type":"string"},"charge_amount_usd":{"type":"number"},"teacher_split_pct":{"type":"number"}}}
+// @Tags Facturación
+// @Summary Crear billing/checkout/course/{courseId}
+// @Description Acceso: sesión Bearer requerida. Estudiante. Implementación: `internal/interface/api/rest/routes/billing/billing_router.go:CreateCourseCheckout`.
+// @ID post_api_v1_billing_checkout_course_courseId
+// @Security BearerAuth
+// @Params [{"name":"courseId","in":"path","required":true,"schema":{"type":"string"}},{"name":"Idempotency-Key","in":"header","schema":{"type":"string"},"description":"Identificador de idempotencia de la solicitud."}]
+// @Responses {"201":{"description":"Recurso creado.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/PostBillingCheckoutCourseByCourseIdResponse"}}}},"400":{"description":"Solicitud inválida.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"401":{"description":"No se pudo autenticar la solicitud."},"403":{"description":"Acceso denegado."},"429":{"description":"Límite de solicitudes alcanzado."},"500":{"description":"Error interno.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"502":{"description":"El proveedor no respondió correctamente.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}}}
+// @Router /api/v1/billing/checkout/course/{courseId} [post]
 func (r *BillingRouter) CreateCourseCheckout(c *echo.Context) error {
 	userID, err := requireSessionUser(c)
 	if err != nil {
@@ -96,6 +105,15 @@ func (r *BillingRouter) CreateCourseCheckout(c *echo.Context) error {
 	return r.createPayPalCourseCheckout(c, userID, courseID)
 }
 
+// @Schema PostBillingCheckoutSubscriptionResponse {"type":"object","properties":{"order_id":{"type":"string"},"product_id":{"type":"string"},"provider":{"type":"string"},"currency":{"type":"string"},"status":{"type":"string"},"approval_url":{"type":"string"},"amount_cents":{"type":"integer"},"display_amount_pen":{"type":"number"},"exchange_rate_pen":{"type":"number"},"subscription_id":{"type":"string"},"trial_days":{"type":"integer"},"trial_applied":{"type":"boolean"}}}
+// @Tags Facturación
+// @Summary Crear billing/checkout/subscription
+// @Description Acceso: sesión Bearer requerida. Estudiante. Implementación: `internal/interface/api/rest/routes/billing/billing_router.go:CreateSubscriptionCheckout`.
+// @ID post_api_v1_billing_checkout_subscription
+// @Security BearerAuth
+// @Params [{"name":"Idempotency-Key","in":"header","schema":{"type":"string"},"description":"Identificador de idempotencia de la solicitud."}]
+// @Responses {"201":{"description":"Recurso creado.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/PostBillingCheckoutSubscriptionResponse"}}}},"400":{"description":"Solicitud inválida.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"401":{"description":"No se pudo autenticar la solicitud."},"403":{"description":"Acceso denegado."},"429":{"description":"Límite de solicitudes alcanzado."},"500":{"description":"Error interno.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"502":{"description":"El proveedor no respondió correctamente.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}}}
+// @Router /api/v1/billing/checkout/subscription [post]
 func (r *BillingRouter) CreateSubscriptionCheckout(c *echo.Context) error {
 	userID, err := requireSessionUser(c)
 	if err != nil {
@@ -110,6 +128,14 @@ func (r *BillingRouter) CreateSubscriptionCheckout(c *echo.Context) error {
 	return r.createPayPalSubscriptionCheckout(c, userID)
 }
 
+// @Schema StudentEntitlementSummary {"nullable":true,"properties":{"course_ids":{"items":{"type":"string"},"nullable":true,"type":"array"},"course_prices":{"additionalProperties":{"type":"integer"},"nullable":true,"type":"object"},"currency":{"type":"string"},"has_active_subscription":{"type":"boolean"},"subscription":{"nullable":true,"properties":{"cancel_at_period_end":{"type":"boolean"},"current_period_end":{"format":"date-time","nullable":true,"type":"string"},"status":{"type":"string"}},"title":"StudentSubscriptionDetail","type":"object"}},"title":"StudentEntitlementSummary","type":"object"}
+// @Tags Facturación
+// @Summary Consultar los derechos de acceso de la cuenta
+// @Description Acceso: sesión Bearer requerida. Implementación: `internal/interface/api/rest/routes/billing/billing_router.go:GetMyEntitlements`.
+// @ID get_api_v1_billing_entitlements_me
+// @Security BearerAuth
+// @Responses {"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/StudentEntitlementSummary"}}}},"401":{"description":"No se pudo autenticar la solicitud.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"429":{"description":"Límite de solicitudes alcanzado."},"500":{"description":"Error interno.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}}}
+// @Router /api/v1/billing/entitlements/me [get]
 func (r *BillingRouter) GetMyEntitlements(c *echo.Context) error {
 	userID, _ := c.Get("user_id").(string)
 	if userID == "" {
@@ -122,6 +148,15 @@ func (r *BillingRouter) GetMyEntitlements(c *echo.Context) error {
 	return c.JSON(http.StatusOK, summary)
 }
 
+// @Tags Facturación
+// @Summary Procesar un evento de facturación
+// @Description El proveedor debe autenticar el evento mediante su firma. No utiliza una sesión Bearer. Implementación: `internal/interface/api/rest/routes/billing/billing_router.go:HandleWebhook`.
+// @ID post_api_v1_webhooks_payments_provider
+// @Security Public
+// @Params [{"name":"provider","in":"path","required":true,"schema":{"type":"string"}}]
+// @Request {"required":true,"content":{"application/json":{"schema":{"type":"object","additionalProperties":true}}}}
+// @Responses {"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"type":"object","properties":{"received":{"type":"boolean"},"ignored":{"type":"boolean"},"already_processed":{},"order_id":{},"status":{}}}}}},"400":{"description":"Solicitud inválida.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"401":{"description":"No se pudo autenticar la solicitud.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"404":{"description":"Recurso no encontrado.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"429":{"description":"Límite de solicitudes alcanzado."},"500":{"description":"Error interno.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"502":{"description":"El proveedor no respondió correctamente.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"503":{"description":"Servicio no disponible.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}}}
+// @Router /api/v1/webhooks/payments/{provider} [post]
 func (r *BillingRouter) HandleWebhook(c *echo.Context) error {
 	provider := strings.ToLower(strings.TrimSpace(c.Param("provider")))
 	if provider != "paypal" {

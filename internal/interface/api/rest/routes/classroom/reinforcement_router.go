@@ -51,6 +51,17 @@ type reinforceClassroomRequest struct {
 }
 
 // ReinforceClassroom handles POST /api/v1/teacher/classrooms/:id/reinforce.
+// @Schema ReinforceStudentTermsResult {"nullable":true,"properties":{"devices_notified":{"type":"integer"},"students_affected":{"type":"integer"},"students_skipped":{"type":"integer"},"terms_scheduled":{"type":"integer"}},"title":"ReinforceStudentTermsResult","type":"object"}
+// @Schema PostTeacherClassroomsByIdReinforceRequest {"type":"object","properties":{"terms":{"type":"array","items":{"type":"object","properties":{"item_id":{"type":"string"},"item_kind":{"type":"string"},"term":{"type":"string"}}}},"target":{"type":"string"},"game_key":{"type":"string"},"title":{"type":"string"},"message":{"type":"string"}}}
+// @Tags Aulas
+// @Summary Enviar refuerzo teacher/classrooms/{id}/reinforce
+// @Description Acceso: sesión Bearer requerida. Requiere permiso de difusión en el aula. Implementación: `internal/interface/api/rest/routes/classroom/reinforcement_router.go:ReinforceClassroom`.
+// @ID post_api_v1_teacher_classrooms_id_reinforce
+// @Security BearerAuth
+// @Params [{"name":"id","in":"path","required":true,"schema":{"type":"string"}}]
+// @Request {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/PostTeacherClassroomsByIdReinforceRequest"}}}}
+// @Responses {"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ReinforceStudentTermsResult"}}}},"400":{"description":"Solicitud inválida.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"401":{"description":"No se pudo autenticar la solicitud."},"403":{"description":"Acceso denegado.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"404":{"description":"Recurso no encontrado.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"429":{"description":"Límite de solicitudes alcanzado."},"500":{"description":"Error interno.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}}}
+// @Router /api/v1/teacher/classrooms/{id}/reinforce [post]
 func (r *ReinforcementRouter) ReinforceClassroom(c *echo.Context) error {
 	teacherID, _ := c.Get("user_id").(string)
 	role, _ := c.Get("user_role").(string)

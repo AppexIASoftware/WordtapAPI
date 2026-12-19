@@ -51,6 +51,15 @@ type UpdateAdminGameRequest struct {
 // CreateAdminGame handles POST /api/v1/admin/games and creates a platform-global
 // activity. The caller is recorded only as author; the activity belongs to the
 // platform.
+// @Schema PostAdminGamesRequest {"type":"object","properties":{"category_id":{"type":"string","nullable":true},"base_archetype":{"type":"string"},"title":{"type":"string"},"description":{"type":"string","nullable":true},"level":{"type":"string"},"access_tier":{"type":"string","nullable":true},"time_limit_seconds":{"type":"integer"},"allowed_mistakes":{"type":"integer"},"reward_xp":{"type":"integer"},"item_count":{"type":"integer"},"source_type":{"type":"string"},"source_id":{"type":"string","nullable":true},"custom_words_json":{"type":"string","nullable":true}}}
+// @Tags Minijuegos y progreso
+// @Summary Crear admin/games
+// @Description Acceso: sesión Bearer requerida. Administrador o moderador. Implementación: `internal/interface/api/rest/routes/gamification/game_admin_router.go:CreateAdminGame`.
+// @ID post_api_v1_admin_games
+// @Security BearerAuth
+// @Request {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/PostAdminGamesRequest"}}}}
+// @Responses {"201":{"description":"Recurso creado.","content":{"application/json":{"schema":{"properties":{"data":{"additionalProperties":{},"nullable":true,"type":"object"},"success":{"type":"boolean"}},"type":"object"}}}},"400":{"description":"Solicitud inválida.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"401":{"description":"No se pudo autenticar la solicitud.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"403":{"description":"Acceso denegado."},"429":{"description":"Límite de solicitudes alcanzado."}}
+// @Router /api/v1/admin/games [post]
 func (r *GameRouter) CreateAdminGame(c *echo.Context) error {
 	userID, ok := c.Get("user_id").(string)
 	if !ok || userID == "" {
@@ -97,6 +106,16 @@ func (r *GameRouter) CreateAdminGame(c *echo.Context) error {
 
 // UpdateAdminGame handles PUT /api/v1/admin/games/:id and edits a
 // platform-global activity.
+// @Schema PutAdminGamesByIdRequest {"type":"object","properties":{"category_id":{"type":"string","nullable":true},"base_archetype":{"type":"string"},"title":{"type":"string"},"description":{"type":"string","nullable":true},"level":{"type":"string"},"access_tier":{"type":"string","nullable":true},"time_limit_seconds":{"type":"integer","nullable":true},"allowed_mistakes":{"type":"integer","nullable":true},"reward_xp":{"type":"integer","nullable":true},"item_count":{"type":"integer","nullable":true},"source_type":{"type":"string"},"source_id":{"type":"string","nullable":true},"custom_words_json":{"type":"string","nullable":true},"is_active":{"type":"boolean","nullable":true}}}
+// @Tags Minijuegos y progreso
+// @Summary Actualizar admin/games/{id}
+// @Description Acceso: sesión Bearer requerida. Administrador o moderador. Implementación: `internal/interface/api/rest/routes/gamification/game_admin_router.go:UpdateAdminGame`.
+// @ID put_api_v1_admin_games_id
+// @Security BearerAuth
+// @Params [{"name":"id","in":"path","required":true,"schema":{"type":"string"}}]
+// @Request {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/PutAdminGamesByIdRequest"}}}}
+// @Responses {"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"properties":{"data":{"additionalProperties":{},"nullable":true,"type":"object"},"success":{"type":"boolean"}},"type":"object"}}}},"400":{"description":"Solicitud inválida.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"401":{"description":"No se pudo autenticar la solicitud.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"403":{"description":"Acceso denegado."},"429":{"description":"Límite de solicitudes alcanzado."}}
+// @Router /api/v1/admin/games/{id} [put]
 func (r *GameRouter) UpdateAdminGame(c *echo.Context) error {
 	userID, ok := c.Get("user_id").(string)
 	if !ok || userID == "" {
@@ -152,6 +171,15 @@ func (r *GameRouter) UpdateAdminGame(c *echo.Context) error {
 // DeleteAdminGame handles DELETE /api/v1/admin/games/:id. Activities linked to
 // lessons are archived instead of deleted, and the response reports which
 // happened together with the usage count.
+// @Schema DeleteAdminGamesByIdResponse {"properties":{"data":{"properties":{"archived":{"type":"boolean"},"usage_count":{"type":"integer"}},"type":"object"},"message":{"type":"string"},"success":{"type":"boolean"}},"type":"object"}
+// @Tags Minijuegos y progreso
+// @Summary Eliminar admin/games/{id}
+// @Description Acceso: sesión Bearer requerida. Administrador o moderador. Implementación: `internal/interface/api/rest/routes/gamification/game_admin_router.go:DeleteAdminGame`.
+// @ID delete_api_v1_admin_games_id
+// @Security BearerAuth
+// @Params [{"name":"id","in":"path","required":true,"schema":{"type":"string"}}]
+// @Responses {"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/DeleteAdminGamesByIdResponse"}}}},"400":{"description":"Solicitud inválida.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"401":{"description":"No se pudo autenticar la solicitud."},"403":{"description":"Acceso denegado."},"429":{"description":"Límite de solicitudes alcanzado."}}
+// @Router /api/v1/admin/games/{id} [delete]
 func (r *GameRouter) DeleteAdminGame(c *echo.Context) error {
 	id := c.Param("id")
 	if id == "" {

@@ -27,6 +27,28 @@ func (h *HealthRouter) RegisterRoutes(e *echo.Echo, v1 *echo.Group) {
 }
 
 // En Echo v5 se recibe *echo.Context (puntero a struct)
+// @Schema HealthResponse {"type":"object","properties":{"status":{"type":"string"},"message":{"type":"string"},"timestamp":{"type":"string","format":"date-time"},"database":{"type":"object","properties":{"connected":{"type":"boolean"},"engine":{"type":"string"},"ping_ms":{"type":"integer"},"error":{"type":"string"}}}}}
+// @Tags Salud
+// @Summary Comprobar la conexión con MySQL
+// @Description Acceso: sin sesión Bearer. Implementación: `internal/interface/api/rest/routes/health/health_router.go:CheckHealth`.
+// @ID get_api_v1_health
+// @Security Public
+// @Responses {"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/HealthResponse"}}}},"429":{"description":"Límite de solicitudes alcanzado.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/HealthResponse"}}}},"503":{"description":"Servicio no disponible.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/HealthResponse"}}}}}
+// @Router /api/v1/health [get]
+// @Tags Salud
+// @Summary Comprobar la conexión con MySQL
+// @Description Acceso: sin sesión Bearer. Implementación: `internal/interface/api/rest/routes/health/health_router.go:CheckHealth`.
+// @ID get_health
+// @Security Public
+// @Responses {"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/HealthResponse"}}}},"503":{"description":"Servicio no disponible.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/HealthResponse"}}}}}
+// @Router /health [get]
+// @Tags Salud
+// @Summary Comprobar la conexión con MySQL
+// @Description Acceso: sin sesión Bearer. Implementación: `internal/interface/api/rest/routes/health/health_router.go:CheckHealth`.
+// @ID get_healthz
+// @Security Public
+// @Responses {"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/HealthResponse"}}}},"503":{"description":"Servicio no disponible.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/HealthResponse"}}}}}
+// @Router /healthz [get]
 func (h *HealthRouter) CheckHealth(c *echo.Context) error {
 	start := time.Now()
 

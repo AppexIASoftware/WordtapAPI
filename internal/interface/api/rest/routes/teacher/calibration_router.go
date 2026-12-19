@@ -37,6 +37,13 @@ func (r *CalibrationRouter) RegisterRoutes(v1 *echo.Group, authRequired, instruc
 	group.PUT("/review-calibration", r.SaveCalibration)
 }
 
+// @Tags Docencia
+// @Summary Consultar teacher/review-calibration
+// @Description Acceso: sesión Bearer requerida. Docente o administrador. Implementación: `internal/interface/api/rest/routes/teacher/calibration_router.go:GetCalibration`.
+// @ID get_api_v1_teacher_review_calibration
+// @Security BearerAuth
+// @Responses {"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"properties":{"ease_factor":{"type":"number"},"quality":{"type":"integer"},"repetitions":{"type":"integer"}},"title":"ReviewCalibrationPayload","type":"object"}}}},"401":{"description":"No se pudo autenticar la solicitud.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"403":{"description":"Acceso denegado."},"429":{"description":"Límite de solicitudes alcanzado."},"500":{"description":"Error interno.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}}}
+// @Router /api/v1/teacher/review-calibration [get]
 func (r *CalibrationRouter) GetCalibration(c *echo.Context) error {
 	userID, ok := c.Get("user_id").(string)
 	if !ok || userID == "" {
@@ -62,6 +69,14 @@ func (r *CalibrationRouter) GetCalibration(c *echo.Context) error {
 	})
 }
 
+// @Tags Docencia
+// @Summary Guardar teacher/review-calibration
+// @Description Acceso: sesión Bearer requerida. Docente o administrador. Implementación: `internal/interface/api/rest/routes/teacher/calibration_router.go:SaveCalibration`.
+// @ID put_api_v1_teacher_review_calibration
+// @Security BearerAuth
+// @RequestDTO ReviewCalibrationPayload required
+// @Responses {"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"properties":{"ease_factor":{"type":"number"},"quality":{"type":"integer"},"repetitions":{"type":"integer"}},"title":"ReviewCalibrationPayload","type":"object"}}}},"400":{"description":"Solicitud inválida.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"401":{"description":"No se pudo autenticar la solicitud.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"403":{"description":"Acceso denegado."},"429":{"description":"Límite de solicitudes alcanzado."},"500":{"description":"Error interno.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}}}
+// @Router /api/v1/teacher/review-calibration [put]
 func (r *CalibrationRouter) SaveCalibration(c *echo.Context) error {
 	userID, ok := c.Get("user_id").(string)
 	if !ok || userID == "" {

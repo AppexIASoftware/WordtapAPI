@@ -64,6 +64,14 @@ func (r *StudentDetailRouter) ensureAccess(c *echo.Context, studentID string) (b
 }
 
 // GetDetail handles GET /api/v1/teacher/students/:id.
+// @Tags Docencia
+// @Summary Consultar teacher/students/{id}
+// @Description Acceso: sesión Bearer requerida. Docente o administrador. Implementación: `internal/interface/api/rest/routes/teacher/student_detail_router.go:GetDetail`.
+// @ID get_api_v1_teacher_students_id
+// @Security BearerAuth
+// @Params [{"name":"id","in":"path","required":true,"schema":{"type":"string"}}]
+// @Responses {"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/AdminStudentDetail"}}}},"400":{"description":"Solicitud inválida.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"401":{"description":"No se pudo autenticar la solicitud."},"403":{"description":"Acceso denegado.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"404":{"description":"Recurso no encontrado.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"429":{"description":"Límite de solicitudes alcanzado."},"500":{"description":"Error interno.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}}}
+// @Router /api/v1/teacher/students/{id} [get]
 func (r *StudentDetailRouter) GetDetail(c *echo.Context) error {
 	teacherID, _ := c.Get("user_id").(string)
 	studentID := strings.TrimSpace(c.Param("id"))
@@ -89,6 +97,14 @@ type scopedVocabularyReader interface {
 }
 
 // ListVocabulary handles GET /api/v1/teacher/students/:id/vocabulary.
+// @Tags Docencia
+// @Summary Listar teacher/students/{id}/vocabulary
+// @Description Acceso: sesión Bearer requerida. Docente o administrador. Implementación: `internal/interface/api/rest/routes/teacher/student_detail_router.go:ListVocabulary`.
+// @ID get_api_v1_teacher_students_id_vocabulary
+// @Security BearerAuth
+// @Params [{"name":"id","in":"path","required":true,"schema":{"type":"string"}},{"name":"filter","in":"query","schema":{"type":"string"}},{"name":"q","in":"query","schema":{"type":"string"}},{"name":"limit","in":"query","schema":{"type":"string"}},{"name":"offset","in":"query","schema":{"type":"string"}},{"name":"course_id","in":"query","schema":{"type":"string"}}]
+// @Responses {"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"additionalProperties":{},"nullable":true,"type":"object"}}}},"400":{"description":"Solicitud inválida.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"401":{"description":"No se pudo autenticar la solicitud."},"403":{"description":"Acceso denegado."},"429":{"description":"Límite de solicitudes alcanzado."},"500":{"description":"Error interno.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}}}
+// @Router /api/v1/teacher/students/{id}/vocabulary [get]
 func (r *StudentDetailRouter) ListVocabulary(c *echo.Context) error {
 	teacherID, _ := c.Get("user_id").(string)
 	studentID := strings.TrimSpace(c.Param("id"))
@@ -143,6 +159,16 @@ type reinforceTeacherStudentRequest struct {
 }
 
 // ReinforceStudent handles POST /api/v1/teacher/students/:id/reinforce.
+// @Schema PostAdminStudentsByIdReinforceRequest {"type":"object","properties":{"terms":{"type":"array","items":{"type":"object","properties":{"item_id":{"type":"string"},"item_kind":{"type":"string"},"term":{"type":"string"}}}},"game_key":{"type":"string"},"title":{"type":"string"},"message":{"type":"string"}}}
+// @Tags Docencia
+// @Summary Enviar refuerzo teacher/students/{id}/reinforce
+// @Description Acceso: sesión Bearer requerida. Docente o administrador. Requiere permiso de difusión en el aula. Implementación: `internal/interface/api/rest/routes/teacher/student_detail_router.go:ReinforceStudent`.
+// @ID post_api_v1_teacher_students_id_reinforce
+// @Security BearerAuth
+// @Params [{"name":"id","in":"path","required":true,"schema":{"type":"string"}}]
+// @Request {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/PostAdminStudentsByIdReinforceRequest"}}}}
+// @Responses {"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ReinforceStudentTermsResult"}}}},"400":{"description":"Solicitud inválida.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"401":{"description":"No se pudo autenticar la solicitud."},"403":{"description":"Acceso denegado."},"429":{"description":"Límite de solicitudes alcanzado."}}
+// @Router /api/v1/teacher/students/{id}/reinforce [post]
 func (r *StudentDetailRouter) ReinforceStudent(c *echo.Context) error {
 	studentID := strings.TrimSpace(c.Param("id"))
 	if studentID == "" {

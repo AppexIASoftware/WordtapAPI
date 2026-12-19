@@ -32,6 +32,14 @@ type RegisterDeviceRequest struct {
 	DeviceName *string `json:"device_name"`
 }
 
+// @Tags Dispositivos
+// @Summary Registrar devices/register
+// @Description Acceso: sesión Bearer requerida. Implementación: `internal/interface/api/rest/routes/device/device_router.go:Register`.
+// @ID post_api_v1_devices_register
+// @Security BearerAuth
+// @RequestDTO RegisterDeviceRequest required
+// @Responses {"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"properties":{"message":{"type":"string"}},"type":"object"}}}},"400":{"description":"Solicitud inválida.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"401":{"description":"No se pudo autenticar la solicitud.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"429":{"description":"Límite de solicitudes alcanzado."},"500":{"description":"Error interno.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}}}
+// @Router /api/v1/devices/register [post]
 func (r *DeviceRouter) Register(c *echo.Context) error {
 	userID, ok := c.Get("user_id").(string)
 	if !ok || userID == "" {
@@ -72,6 +80,14 @@ func (r *DeviceRouter) Register(c *echo.Context) error {
 	})
 }
 
+// @Tags Dispositivos
+// @Summary Revocar devices/token
+// @Description Acceso: sesión Bearer requerida. Implementación: `internal/interface/api/rest/routes/device/device_router.go:Revoke`.
+// @ID delete_api_v1_devices_token
+// @Security BearerAuth
+// @Params [{"name":"token","in":"query","schema":{"type":"string"},"required":true}]
+// @Responses {"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"properties":{"message":{"type":"string"}},"type":"object"}}}},"400":{"description":"Solicitud inválida.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"401":{"description":"No se pudo autenticar la solicitud.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"429":{"description":"Límite de solicitudes alcanzado."},"500":{"description":"Error interno.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}}}
+// @Router /api/v1/devices/token [delete]
 func (r *DeviceRouter) Revoke(c *echo.Context) error {
 	userID, ok := c.Get("user_id").(string)
 	if !ok || userID == "" {

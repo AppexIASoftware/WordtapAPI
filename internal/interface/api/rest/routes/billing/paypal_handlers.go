@@ -31,6 +31,8 @@ func effectiveTrialDays(plans PlansConfigDTO) int {
 	return 7
 }
 
+// @Schema BillingSubscriptionOfferResponse {"properties":{"currency":{"type":"string"},"display_currency":{"type":"string"},"exchange_rate_pen":{"type":"number"},"paypal_enabled":{"type":"boolean"},"sub_price_pen":{"type":"number"},"sub_price_usd":{"type":"number"},"trial_days":{"type":"integer"},"trial_eligible":{"type":"boolean"}},"type":"object"}
+// @Operation get /api/v1/billing/subscription/offer {"tags":["Facturación"],"summary":"Consultar billing/subscription/offer","description":"Acceso: sesión Bearer requerida. Implementación: `internal/interface/api/rest/routes/billing/paypal_handlers.go:GetSubscriptionOffer`.","operationId":"get_api_v1_billing_subscription_offer","security":[{"BearerAuth":[]}],"responses":{"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/BillingSubscriptionOfferResponse"}}}},"401":{"description":"No se pudo autenticar la solicitud.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"429":{"description":"Límite de solicitudes alcanzado."},"500":{"description":"Error interno.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}}}}
 func (r *BillingRouter) GetSubscriptionOffer(c *echo.Context) error {
 	userID, _ := c.Get("user_id").(string)
 	if strings.TrimSpace(userID) == "" {
@@ -121,6 +123,7 @@ func (r *BillingRouter) createPayPalSubscriptionCheckout(c *echo.Context, userID
 	return c.JSON(http.StatusCreated, out)
 }
 
+// @Operation post /api/v1/billing/paypal/confirm {"tags":["Facturación"],"summary":"Confirmar una suscripción de PayPal","description":"Acceso: sesión Bearer requerida. Estudiante. Implementación: `internal/interface/api/rest/routes/billing/paypal_handlers.go:ConfirmPayPalSubscription`.","operationId":"post_api_v1_billing_paypal_confirm","security":[{"BearerAuth":[]}],"responses":{"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"properties":{"confirmed":{"type":"boolean"},"status":{"type":"string"},"subscription_id":{"type":"string"}},"type":"object"}}}},"400":{"description":"Solicitud inválida.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"401":{"description":"No se pudo autenticar la solicitud."},"403":{"description":"Acceso denegado.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"409":{"description":"Conflicto con el estado actual.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"429":{"description":"Límite de solicitudes alcanzado."},"500":{"description":"Error interno.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"502":{"description":"El proveedor no respondió correctamente.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}}},"requestBody":{"required":true,"content":{"application/json":{"schema":{"type":"object","properties":{"subscription_id":{"type":"string"}},"required":["subscription_id"]}}}}}
 func (r *BillingRouter) ConfirmPayPalSubscription(c *echo.Context) error {
 	userID, err := r.requirePayPalContext(c)
 	if err != nil || userID == "" {
@@ -212,6 +215,14 @@ func (r *BillingRouter) createPayPalCourseCheckout(c *echo.Context, userID, cour
 	return c.JSON(http.StatusCreated, out)
 }
 
+// @Tags Facturación
+// @Summary Confirmar el pago de un curso en PayPal
+// @Description Acceso: sesión Bearer requerida. Estudiante. Implementación: `internal/interface/api/rest/routes/billing/paypal_handlers.go:ConfirmPayPalCourse`.
+// @ID post_api_v1_billing_paypal_course_confirm
+// @Security BearerAuth
+// @RequestDTO confirmPayPalCourseRequest required
+// @Responses {"200":{"description":"Operación exitosa.","content":{"application/json":{"schema":{"properties":{"confirmed":{"type":"boolean"},"order_id":{"type":"string"},"paypal_order_id":{"type":"string"},"status":{"type":"string"}},"type":"object"}}}},"400":{"description":"Solicitud inválida.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"401":{"description":"No se pudo autenticar la solicitud."},"403":{"description":"Acceso denegado.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"409":{"description":"Conflicto con el estado actual.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"429":{"description":"Límite de solicitudes alcanzado."},"500":{"description":"Error interno.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}},"502":{"description":"El proveedor no respondió correctamente.","content":{"application/json":{"schema":{"type":"object","properties":{"error":{"type":"string"}}}}}}}
+// @Router /api/v1/billing/paypal/course/confirm [post]
 func (r *BillingRouter) ConfirmPayPalCourse(c *echo.Context) error {
 	userID, err := r.requirePayPalContext(c)
 	if err != nil || userID == "" {
